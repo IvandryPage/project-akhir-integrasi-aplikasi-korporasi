@@ -69,6 +69,9 @@ test("D1 app order becomes a POS basket, is scanned once, completes, and earns 2
     const ready = await request(runtime.app, runtime.tokens, "picker", "POST", `/v1/orders/${order.orderId}/ready`, {});
     assert.equal(ready.statusCode, 200);
     assert.equal(ready.json().status, "READY");
+    const readyOrders = await request(runtime.app, runtime.tokens, "picker", "GET", "/v1/stores/MK5/orders?status=READY");
+    assert.equal(readyOrders.statusCode, 200);
+    assert.equal(readyOrders.json().orders[0].pickupCode, order.pickupCode);
     const basketResponse = await request(runtime.app, runtime.tokens, "pos-adapter", "GET", `/v1/pickups/${order.pickupCode}`);
     assert.equal(basketResponse.statusCode, 200);
     assert.equal(basketResponse.json().status, "POSTED_TO_POS");

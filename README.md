@@ -1,6 +1,6 @@
 # Prototype Order-to-POS
 
-Bukti konsep akademik untuk alur pesanan aplikasi/WhatsApp → Order Hub → antrean → adaptor POS → scan kasir. Aplikasi ini tidak terhubung ke Manna Kampus/Mirota dan seluruh produk, gerai, dan anggota adalah data fiktif.
+Bukti konsep akademik yang menunjukkan pesanan dari aplikasi atau WhatsApp masuk ke sistem yang sama dan muncul di kasir. Aplikasi ini tidak terhubung ke Manna Kampus/Mirota; semua barang, toko, dan anggota adalah contoh.
 
 ## Menjalankan di Windows
 
@@ -17,10 +17,10 @@ Server berjalan sebagai satu API Gateway dan lima server UI pada port berbeda:
 |---|---|
 | API Gateway | `http://127.0.0.1:3000` |
 | Pelanggan | `http://127.0.0.1:3001` |
-| CS WhatsApp | `http://127.0.0.1:3002` |
-| Picker | `http://127.0.0.1:3003` |
-| POS | `http://127.0.0.1:3004` |
-| Admin integrasi | `http://127.0.0.1:3005` |
+| Pesanan dari WhatsApp | `http://127.0.0.1:3002` |
+| Petugas toko | `http://127.0.0.1:3003` |
+| Kasir | `http://127.0.0.1:3004` |
+| Pantau sambungan | `http://127.0.0.1:3005` |
 
 Setiap portal punya endpoint dan port sendiri, tanpa navbar pengalih aplikasi. Buka URL portal yang diperlukan secara langsung. Semua portal memakai satu API Gateway, satu koneksi database, dan satu worker agar data serta pemrosesan event tetap konsisten. Data SQLite dibuat di `data\omni.db` dan `data\legacy_pos.db`. Untuk reset demo, hentikan server lalu hapus hanya kedua file DB tersebut.
 
@@ -33,10 +33,10 @@ Konfigurasi dapat ditaruh di `.env` (mulai dari [.env.example](./.env.example)):
 | `HOST` | `127.0.0.1` | Alamat bind untuk gateway dan semua portal |
 | `API_PORT` | `3000` | Port API Gateway |
 | `CUSTOMER_PORT` | `3001` | Port aplikasi pelanggan |
-| `CS_PORT` | `3002` | Port konsol CS |
-| `PICKER_PORT` | `3003` | Port aplikasi picker |
-| `POS_PORT` | `3004` | Port simulator POS |
-| `ADMIN_PORT` | `3005` | Port dashboard admin integrasi |
+| `CS_PORT` | `3002` | Halaman pesanan dari WhatsApp |
+| `PICKER_PORT` | `3003` | Halaman petugas toko |
+| `POS_PORT` | `3004` | Halaman kasir |
+| `ADMIN_PORT` | `3005` | Halaman pemantauan sambungan |
 | `DATABASE_PATH` | `./data/omni.db` | Database platform Omni |
 | `BUS` | `sqlite` | Implementasi `MessageBus` |
 | `RETRY_MAX` | `6` | Percobaan gagal sebelum DLQ |
@@ -52,23 +52,23 @@ Buka URL aplikasi pada tabel di atas. Tiap aplikasi terbuka langsung pada halama
 
 | ID | Cara memperagakan | Bukti yang diharapkan |
 |---|---|---|
-| **D1** | Di Pelanggan tambahkan 2 × `Beras Pulen 5 kg` dan 1 × `Minyak Goreng 1 L` → Buat pesanan. Buka Picker → Siap diambil. Buka POS → masukkan kode ambil → Bayar. | Total Rp88.626; keranjang POS terisi oleh adaptor; indikator **0 item diketik manual**; status COMPLETED; 8 poin dan 2 kupon. |
+| **D1** | Di halaman Pelanggan pilih 2 × `Beras Pulen 5 kg` dan 1 × `Minyak Goreng 1 L`, lalu buat pesanan. Di halaman Petugas toko tandai siap. Di Kasir masukkan kode ambil, lalu terima pembayaran. | Total Rp88.626; barang muncul otomatis di kasir; status selesai; anggota mendapat 8 poin dan 2 kupon. |
 | **D2** | Atur `TIME_SCALE=0.2`, jalankan ulang server. Di Admin integrasi matikan Modul Stok dan Adaptor POS MK5. Buat order aplikasi. Tunggu breaker OPEN, hidupkan Modul Stok saja, tunggu order dibuat dan retry adaptor masuk DLQ. Hidupkan adaptor lalu klik Replay. | Pelanggan menerima 202/PENDING_STOCK tanpa pickup code; dashboard memperlihatkan retry berikutnya, jeda backoff, breaker OPEN, dan jumlah percobaan gagal di DLQ; Replay membuat dua baris item POS tepat satu kali. |
 | **D3** | Kirim dua `POST /v1/orders` dengan `Idempotency-Key` UUID yang sama dan payload identik; lalu ulangi key itu dengan payload berbeda. | Pesanan dan respons pertama tidak terduplikasi; payload berbeda mendapat 422 problem+json. |
-| **D4** | CS WhatsApp → pesan `minyak goreng 2, terigu 1` → Cari saran produk → Kirim ke Order Hub. Picker siapkan, lalu scan di POS. | SKU disarankan dan divalidasi sebagai Order v1; pesanan WhatsApp masuk ke keranjang POS yang sama. |
+| **D4** | Buka halaman Pesanan lewat WhatsApp → pilih barang dan jumlah → pilih toko → Kirim pesanan. Petugas toko menyiapkan barang, lalu kasir memasukkan kode ambil. | Pesanan WhatsApp masuk ke sistem dan daftar yang sama dengan pesanan dari aplikasi pelanggan. |
 | **D5** | Dua klien mengirim pesanan `SKU-700001` di MK5 hampir bersamaan; produk Tepung Terigu Demo ini disiapkan dengan stok 1. | Dari 20 request paralel: tepat 1 sukses, 19 mendapat 409 out-of-stock. |
 | **D6** | Kirim `POST /v1/orders` dengan `qty: 0` atau `storeId` tidak sah. | 422 application/problem+json; tidak ada order/outbox yang tercipta. |
 
 ### CRUD pesanan
 
-Di portal Pelanggan, pilih anggota untuk melihat riwayatnya. Setiap pesanan dapat dibuka detailnya; item bisa ditambah, diubah, atau dihapus sebelum picking dimulai. Perubahan divalidasi terhadap stok dan disinkronkan ke adaptor POS. Tombol **Batalkan** memakai soft delete: stok dan hold POS dilepas, sementara pesanan beserta riwayat status tetap tersimpan.
+Di halaman Pelanggan, pilih anggota untuk melihat riwayatnya. Sebelum petugas toko mulai menyiapkan, barang pesanan bisa ditambah, diubah, atau dihapus. Sistem akan memeriksa stok dan memperbarui daftar barang di kasir. Tombol **Batalkan** membatalkan pesanan tanpa menghapus riwayatnya.
 
 ### Naskah demo video (±2,5 menit)
 
 1. **20 dtk:** “Ini kendala yang kami alami: saat sistem hilir terganggu, pesanan tetap perlu tercatat dan tidak diketik ulang.”
 2. **40 dtk:** D1—buat pesanan, picker menyiapkan, kasir scan kode, tunjukkan struk, poin/kupon dan “0 item diketik manual”.
 3. **40 dtk:** D2—matikan stok dan adaptor POS, buat pesanan, tunjukkan 202, breaker dan DLQ, pulihkan lalu replay.
-4. **30 dtk:** D4—teks simulasi WhatsApp diterjemahkan menjadi SKU dan dikirim lewat formulir CS.
+4. **30 dtk:** D4—di halaman WhatsApp pilih barang, jumlah, dan toko. Tunjukkan bahwa pesanan muncul di daftar yang sama.
 5. **20 dtk:** D3/D5—tunjukkan respons idempotensi dan satu penolakan stok terakhir.
 
 ## Uji dan bukti
@@ -97,7 +97,7 @@ Uji integrasi D1–D6, transactional outbox saat relay mati/hidup, duplikasi eve
 | 11. Saga kompensasi stok/cancel/PARTIAL | `src/modules/orders/index.ts`, `src/modules/inventory/index.ts`, adaptor POS | `saga cancellation releases...`; `partial picking releases...` |
 | 12. Loyalti | `src/modules/loyalty/rewards.ts`, `src/modules/loyalty/index.ts` | Unit Rp88.626; D1 memeriksa 8 poin + 2 kupon |
 | 13. Correlation dan tracing | `src/observability/index.ts`, `src/server.ts` | D1 memeriksa trace_id konsisten di `trace_events`; log JSON muncul saat `npm test` |
-| 14. Message Translator WhatsApp | `src/adapters/whatsapp/index.ts` | `D4 WhatsApp translator suggests SKU lines...` |
+| 14. Pesanan WhatsApp memakai format yang sama | `src/server.ts`, `public/app.js` | Formulir WhatsApp mengirim ke `POST /v1/orders`, sama seperti aplikasi pelanggan |
 
 ## Peta fitur → konsep IAK
 
@@ -110,7 +110,7 @@ Uji integrasi D1–D6, transactional outbox saat relay mati/hidup, duplikasi eve
 | POS legacy adapter | Anti-Corruption Layer, Content Enricher |
 | Toggle, retry, breaker, DLQ | Fault tolerance, exponential backoff+jitter, circuit breaker |
 | `traceparent`, JSON log, timeline | W3C Trace Context dan observabilitas |
-| Form CS dan saran SKU | Message Translator, Normalizer, Canonical Data Model |
+| Form pesanan WhatsApp | Format pesanan yang sama untuk dua jalur masuk |
 | Portal dengan port terpisah | Pemisahan endpoint aplikasi untuk demonstrasi lokal |
 
 ## Batasan dan penyimpangan

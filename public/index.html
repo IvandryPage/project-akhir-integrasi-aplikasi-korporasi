@@ -11,10 +11,10 @@
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark">OP</span>
-        <span><strong>Order-to-POS</strong><small>Integration demo</small></span>
+        <span><strong>Order-to-POS</strong><small>Demo sambungan aplikasi</small></span>
       </div>
       <div class="top-actions">
-        <span class="system-state"><i></i> Prototype aktif</span>
+        <span class="system-state"><i></i> Demo berjalan</span>
         <span id="server-address" class="server-address"></span>
       </div>
     </header>
@@ -25,21 +25,21 @@
       <main class="main-content">
         <section class="page active" id="page-app">
           <div class="page-heading">
-            <div><p class="eyebrow">CUSTOMER EXPERIENCE / D1 · D3 · D5 · D6</p><h1>Aplikasi pelanggan</h1>
-              <p class="subtitle">Pilih barang, tentukan gerai, lalu ambil pesanan tanpa antre lama.</p></div>
+            <div><p class="eyebrow">PELANGGAN</p><h1>Aplikasi pelanggan</h1>
+              <p class="subtitle">Pilih barang dan toko, lalu ambil pesanan di kasir.</p></div>
             <span class="store-pill"><span>⌖</span> Ambil di <strong>MK5</strong></span>
           </div>
           <div class="banner banner-info"><span class="banner-icon">i</span><div><strong>Belanja demo yang aman</strong><p>Produk dan anggota di layar ini adalah data contoh, bukan data pelanggan sungguhan.</p></div></div>
           <div class="content-grid">
             <section class="panel catalog-panel">
-              <div class="panel-heading"><div><h2>Katalog demo</h2><p>Harga dikunci saat pesanan dibuat</p></div><span id="product-count" class="count-pill">Memuat...</span></div>
+              <div class="panel-heading"><div><h2>Daftar barang</h2><p>Harga mengikuti saat pesanan dibuat</p></div><span id="product-count" class="count-pill">Memuat...</span></div>
               <div id="catalog" class="product-list"><div class="loading">Memuat katalog…</div></div>
             </section>
             <aside class="panel cart-panel">
-              <div class="panel-heading"><div><h2>Keranjang</h2><p>Bayar di gerai saat mengambil</p></div><span id="cart-count" class="count-pill">0</span></div>
+              <div class="panel-heading"><div><h2>Keranjang</h2><p>Bayar saat mengambil di toko</p></div><span id="cart-count" class="count-pill">0</span></div>
               <div id="cart-items" class="cart-items"><div class="empty-state">Pilih produk untuk memulai.</div></div>
               <div class="cart-total"><span>Total pesanan</span><strong id="cart-total">Rp0</strong></div>
-              <label class="field-label" for="customer-ref">ID anggota demo</label>
+              <label class="field-label" for="customer-ref">Pilih anggota demo</label>
               <select id="customer-ref"><option value="M-000001">Anggota Demo 1 · M-000001</option><option value="M-000002">Anggota Demo 2 · M-000002</option><option value="M-000003">Anggota Demo 3 · M-000003</option></select>
               <button id="place-order" class="button button-primary full-width">Buat pesanan <span>→</span></button>
               <div id="customer-result" class="result-box hidden"></div>
@@ -47,13 +47,13 @@
           </div>
           <section class="panel order-history">
             <div class="panel-heading">
-              <div><h2>Pesanan anggota</h2><p>Lihat, ubah item sebelum dipicking, atau batalkan pesanan.</p></div>
+              <div><h2>Riwayat pesanan</h2><p>Lihat pesanan, ubah barang sebelum disiapkan, atau batalkan.</p></div>
               <button id="refresh-customer-orders" class="button button-secondary">Muat ulang</button>
             </div>
             <div id="customer-orders" class="order-history-list"><div class="empty-state">Memuat pesanan…</div></div>
             <div id="order-edit-panel" class="order-edit-panel hidden">
               <div class="panel-heading">
-                <div><h2>Ubah item pesanan</h2><p>Harga dan ketersediaan stok divalidasi saat disimpan.</p></div>
+                <div><h2>Ubah barang pesanan</h2><p>Jumlah dan stok akan diperiksa saat disimpan.</p></div>
                 <button id="close-order-editor" class="button button-secondary">Tutup</button>
               </div>
               <div id="edit-order-lines" class="edit-order-lines"></div>
@@ -67,79 +67,85 @@
         </section>
 
         <section class="page" id="page-cs">
-          <div class="page-heading"><div><p class="eyebrow">ORDER INTAKE / D4</p><h1>Konsol CS WhatsApp</h1>
-            <p class="subtitle">Ubah pesan simulasi menjadi baris SKU terstruktur sebelum dikirim ke Order Hub.</p></div><span class="channel-pill"><span class="dot dot-green"></span> Chat simulasi</span></div>
+          <div class="page-heading"><div><p class="eyebrow">PESANAN LEWAT WHATSAPP</p><h1>Bantu buat pesanan</h1>
+            <p class="subtitle">Pilih barang dari pesan pelanggan. Pesanan masuk ke sistem yang sama dengan aplikasi.</p></div><span class="channel-pill">Sumber: WhatsApp</span></div>
           <div class="content-grid cs-grid">
-            <section class="panel chat-panel">
-              <div class="chat-header"><div class="avatar">D</div><div><strong>Pelanggan Demo</strong><small>Simulasi chat · data fiktif</small></div><span class="chat-status">● online</span></div>
-              <div class="chat-bubble">Halo kak, saya mau pesan minyak goreng 2, terigu 1</div>
-              <div class="chat-time">Hari ini · 10:24</div>
-              <label class="field-label" for="chat-message">Pesan pelanggan (simulasi)</label>
-              <textarea id="chat-message" rows="4">minyak goreng 2, terigu 1</textarea>
-              <button id="suggest-products" class="button button-secondary full-width">Cari saran produk <span>⌕</span></button>
+            <section class="panel form-panel">
+              <div class="panel-heading"><div><h2>Isi pesanan</h2><p>Pilih barang dan jumlahnya.</p></div></div>
+              <label class="field-label" for="cs-product">Barang</label>
+              <select id="cs-product"><option>Memuat barang…</option></select>
+              <label class="field-label" for="cs-quantity">Jumlah</label>
+              <div class="scan-row"><input id="cs-quantity" type="number" min="1" max="99" value="1"><button id="add-cs-line" class="button button-secondary">Tambah barang</button></div>
+              <label class="field-label" for="cs-store">Toko tempat diambil</label>
+              <select id="cs-store"><option value="MK5">Toko MK5</option><option value="MK1">Toko MK1</option></select>
+              <p class="form-hint">Pesanan ini masuk ke sistem yang sama dengan pesanan dari aplikasi pelanggan.</p>
+              <button id="create-cs-order" class="button button-primary full-width">Kirim pesanan</button>
             </section>
             <section class="panel form-panel">
-              <div class="panel-heading"><div><h2>Formulir pesanan</h2><p>CS meninjau saran sebelum mengirim</p></div><span class="channel-pill">channel: whatsapp</span></div>
-              <div id="suggestions" class="suggestions"><div class="empty-state">Ketik pesan simulasi lalu cari saran SKU.</div></div>
-              <label class="field-label" for="cs-store">Gerai pengambilan</label>
-              <select id="cs-store"><option value="MK5">MK5 · Gerai Demo 5</option><option value="MK1">MK1 · Gerai Demo 1</option></select>
-              <button id="create-cs-order" class="button button-primary full-width">Kirim ke Order Hub <span>→</span></button>
+              <div class="panel-heading"><div><h2>Periksa pesanan</h2><p>Pastikan barang dan jumlahnya sudah benar.</p></div></div>
+              <div id="cs-order-lines" class="cs-order-lines"><div class="empty-state">Belum ada barang. Pilih barang lalu tekan “Tambah barang”.</div></div>
+              <div class="cart-total"><span>Jumlah barang</span><strong id="cs-order-count">0</strong></div>
+              <div class="cart-total"><span>Perkiraan total</span><strong id="cs-order-total">Rp0</strong></div>
               <div id="cs-result" class="result-box hidden"></div>
             </section>
           </div>
         </section>
 
         <section class="page" id="page-picking">
-          <div class="page-heading"><div><p class="eyebrow">STORE OPERATIONS / D1</p><h1>Antrean picker</h1>
-            <p class="subtitle">Pesanan yang sudah reservasi stok dan menunggu disiapkan.</p></div><span class="store-pill"><span>⌖</span> Gerai <strong>MK5</strong></span></div>
+          <div class="page-heading"><div><p class="eyebrow">PETUGAS TOKO</p><h1>Pesanan untuk disiapkan</h1>
+            <p class="subtitle">Tandai barang yang tersedia, lalu siapkan pesanan.</p></div><span class="store-pill"><span>⌖</span> Toko <strong>MK5</strong></span></div>
           <section class="panel">
-            <div class="panel-heading"><div><h2>Pesanan perlu disiapkan</h2><p>Daftar diperbarui otomatis tiap detik</p></div><span id="picker-refresh" class="live-pill"><i></i> LIVE</span></div>
-            <div id="picker-orders" class="order-list"><div class="empty-state">Memuat antrean…</div></div>
+            <div class="panel-heading"><div><h2>Daftar pesanan</h2><p>Daftar diperbarui otomatis.</p></div><span id="picker-refresh" class="live-pill"><i></i> AKTIF</span></div>
+            <div id="picker-orders" class="order-list"><div class="empty-state">Memuat daftar pesanan…</div></div>
+          </section>
+          <section class="panel picker-ready-panel">
+            <div class="panel-heading"><div><h2>Pesanan siap diambil</h2><p>Tunjukkan kode ini saat pesanan diambil.</p></div><span id="picker-ready-count" class="count-pill">0 pesanan</span></div>
+            <div id="picker-ready-orders" class="order-list"><div class="empty-state">Memuat pesanan siap diambil…</div></div>
           </section>
         </section>
 
         <section class="page" id="page-pos">
-          <div class="page-heading"><div><p class="eyebrow">STORE OPERATIONS / D1</p><h1>Simulator POS kasir</h1>
-            <p class="subtitle">Scan kode ambil untuk memuat keranjang dari adaptor POS legacy.</p></div><span class="channel-pill"><span class="dot dot-green"></span> POS MK5</span></div>
+          <div class="page-heading"><div><p class="eyebrow">KASIR TOKO</p><h1>Kasir</h1>
+            <p class="subtitle">Masukkan kode ambil untuk memuat barang pesanan secara otomatis.</p></div><span class="channel-pill">Toko MK5</span></div>
           <div class="pos-layout">
             <section class="panel pos-panel">
-              <div class="pos-screen-top"><span class="pos-light"></span><strong>POS · MK5</strong><span>TRANSAKSI AMBIL</span></div>
-              <label class="field-label" for="pickup-code">Scan / ketik kode ambil</label>
-              <div class="scan-row"><input id="pickup-code" placeholder="Contoh: A1B2-MK5" autocomplete="off"><button id="scan-pickup" class="button button-primary">Scan</button></div>
-              <div class="manual-indicator"><span class="check-mark">✓</span> 0 item diketik manual</div>
+              <div class="pos-screen-top"><span class="pos-light"></span><strong>KASIR · MK5</strong><span>PESANAN DIAMBIL</span></div>
+              <label class="field-label" for="pickup-code">Pindai atau ketik kode ambil</label>
+              <div class="scan-row"><input id="pickup-code" placeholder="Contoh: A1B2-MK5" autocomplete="off"><button id="scan-pickup" class="button button-primary">Cari pesanan</button></div>
+              <div class="manual-indicator"><span class="check-mark">✓</span> Barang masuk otomatis — tidak perlu diketik</div>
               <div id="pos-basket" class="pos-basket"><div class="empty-state">Keranjang POS akan muncul setelah kode dipindai.</div></div>
               <div class="pos-total"><span>TOTAL</span><strong id="pos-total">Rp0</strong></div>
-              <button id="pay-order" class="button button-primary full-width" disabled>Bayar & cetak struk <span>→</span></button>
+              <button id="pay-order" class="button button-primary full-width" disabled>Bayar dan cetak struk <span>→</span></button>
               <div id="pos-result" class="result-box hidden"></div>
             </section>
             <aside class="panel pos-side">
-              <span class="eyebrow">ALUR OTOMATIS</span><div class="flow-step"><b>1</b><span>Order Hub menerima pesanan</span></div>
-              <div class="flow-step"><b>2</b><span>Adaptor POS mengisi keranjang</span></div><div class="flow-step"><b>3</b><span>Kasir scan dan proses pembayaran</span></div>
-              <div class="flow-note">Order Hub tidak menyimpan atau mengenali struktur kolom POS lama.</div>
+              <span class="eyebrow">CARA KERJA</span><div class="flow-step"><b>1</b><span>Sistem menerima pesanan</span></div>
+              <div class="flow-step"><b>2</b><span>Barang masuk ke layar kasir</span></div><div class="flow-step"><b>3</b><span>Kasir memindai kode dan menerima pembayaran</span></div>
+              <div class="flow-note">Kasir tidak perlu mengetik ulang barang pesanan.</div>
             </aside>
           </div>
         </section>
 
         <section class="page" id="page-admin">
-          <div class="page-heading"><div><p class="eyebrow">INTEGRATION OPERATIONS / D2 · D7</p><h1>Dasbor integrasi</h1>
-            <p class="subtitle">Gangguan, antrean, DLQ, dan jejak pesanan dalam satu tampilan.</p></div><span id="admin-refresh" class="live-pill"><i></i> MEMUAT</span></div>
+          <div class="page-heading"><div><p class="eyebrow">PENGELOLA SISTEM</p><h1>Pantau sambungan aplikasi</h1>
+            <p class="subtitle">Lihat pesanan, masalah sambungan, dan pesan yang perlu dikirim ulang.</p></div><span id="admin-refresh" class="live-pill"><i></i> MEMUAT</span></div>
           <div class="metric-grid" id="metrics"></div>
           <div class="admin-grid">
-            <section class="panel toggles-panel"><div class="panel-heading"><div><h2>Kontrol gangguan</h2><p>Toggle untuk demonstrasi D2</p></div><span class="admin-lock">KONTROL DEMO</span></div>
-              <label class="toggle-row"><span><strong>Modul Stok</strong><small>Reservasi dan breaker inventory</small></span><input type="checkbox" id="toggle-inventory"><i></i></label>
-              <label class="toggle-row"><span><strong>Adaptor POS MK5</strong><small>Konsumen event order.created</small></span><input type="checkbox" id="toggle-pos"><i></i></label>
-              <label class="toggle-row"><span><strong>Outbox relay</strong><small>Pengiriman event tersimpan</small></span><input type="checkbox" id="toggle-outbox"><i></i></label>
-              <button id="save-toggles" class="button button-secondary full-width">Terapkan toggle</button><div id="toggle-result" class="inline-message"></div>
+            <section class="panel toggles-panel"><div class="panel-heading"><div><h2>Simulasi masalah</h2><p>Matikan sambungan untuk mencoba penanganan gangguan.</p></div><span class="admin-lock">DEMO</span></div>
+              <label class="toggle-row"><span><strong>Pengecekan stok</strong><small>Matikan untuk membuat stok tidak merespons.</small></span><input type="checkbox" id="toggle-inventory"><i></i></label>
+              <label class="toggle-row"><span><strong>Sambungan kasir MK5</strong><small>Matikan untuk menahan pesanan sebelum masuk kasir.</small></span><input type="checkbox" id="toggle-pos"><i></i></label>
+              <label class="toggle-row"><span><strong>Pengiriman pesan</strong><small>Matikan untuk menahan pesan yang belum terkirim.</small></span><input type="checkbox" id="toggle-outbox"><i></i></label>
+              <button id="save-toggles" class="button button-secondary full-width">Simpan pilihan</button><div id="toggle-result" class="inline-message"></div>
             </section>
-            <section class="panel dlq-panel"><div class="panel-heading"><div><h2>Dead Letter Queue</h2><p>Pesan gagal setelah retry maksimum</p></div><span id="dlq-count" class="count-pill">0</span></div>
-              <div id="dlq-list" class="dlq-list"><div class="empty-state">Belum ada pesan di DLQ.</div></div>
+            <section class="panel dlq-panel"><div class="panel-heading"><div><h2>Pesan yang gagal</h2><p>Pesan yang belum berhasil dikirim. Coba kirim lagi setelah sambungan pulih.</p></div><span id="dlq-count" class="count-pill">0</span></div>
+              <div id="dlq-list" class="dlq-list"><div class="empty-state">Belum ada pesan gagal.</div></div>
             </section>
           </div>
           <div class="admin-grid lower-grid">
-            <section class="panel"><div class="panel-heading"><div><h2>Status antrean & breaker</h2><p>Antrean, jadwal retry, dan breaker per gerai</p></div></div><div id="queue-status" class="queue-status"></div></section>
-            <section class="panel"><div class="panel-heading"><div><h2>Jejak pesanan</h2><p>Correlation ID bisnis dan trace teknis</p></div></div>
-              <div class="scan-row"><input id="trace-order-id" placeholder="ORD-…"><button id="load-trace" class="button button-secondary">Lihat</button></div>
-              <div id="trace-output" class="trace-output"><div class="empty-state">Pilih pesanan untuk melihat timeline.</div></div>
+            <section class="panel"><div class="panel-heading"><div><h2>Pesan yang sedang dikirim</h2><p>Jumlah percobaan dan waktu kirim berikutnya.</p></div></div><div id="queue-status" class="queue-status"></div></section>
+            <section class="panel"><div class="panel-heading"><div><h2>Riwayat satu pesanan</h2><p>Masukkan nomor pesanan untuk melihat langkah-langkahnya.</p></div></div>
+              <div class="scan-row"><input id="trace-order-id" placeholder="Contoh: ORD-…"><button id="load-trace" class="button button-secondary">Lihat riwayat</button></div>
+              <div id="trace-output" class="trace-output"><div class="empty-state">Riwayat pesanan akan muncul di sini.</div></div>
             </section>
           </div>
         </section>
