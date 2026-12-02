@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://api.mannakampus.example/schemas/order-response/v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["orderId", "status", "total"],
+  "properties": {
+    "orderId": { "type": "string", "pattern": "^ORD-" },
+    "status": {
+      "enum": ["PENDING_STOCK", "CREATED", "PAY_AT_STORE", "PAID", "PICKING", "PARTIAL", "READY", "POSTED_TO_POS", "COMPLETED", "REFUND", "CANCELLED"]
+    },
+    "pickupCode": { "type": "string", "pattern": "^[A-F0-9]{4}-MK(?:[1-9]|10)$" },
+    "total": { "type": "integer", "minimum": 0 }
+  }
+}

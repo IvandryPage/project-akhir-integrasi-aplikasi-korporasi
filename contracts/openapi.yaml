@@ -1,0 +1,227 @@
+openapi: 3.1.0
+info:
+  title: Academic Order-to-POS API
+  version: 1.0.0
+  description: Prototype akademik IAK — bukan aplikasi resmi Manna Kampus
+servers:
+  - url: http://127.0.0.1:3000
+    description: API Gateway (port 3000; UI portals run on ports 3001–3005)
+paths:
+  /v1/products:
+    get:
+      parameters:
+        - in: query
+          name: store
+          schema:
+            type: string
+            pattern: "^MK(?:[1-9]|10)$"
+      responses:
+        "200":
+          description: Products and store availability
+  /v1/products/{sku}/availability:
+    get:
+      parameters:
+        - in: path
+          name: sku
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: stores
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Availability by store
+        "404":
+          description: Product not found
+  /v1/orders:
+    get:
+      summary: List orders for a demo member
+      parameters:
+        - in: query
+          name: customerRef
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Recent orders, newest first
+        "400":
+          description: customerRef is required
+        "404":
+          description: Member not found
+    post:
+      summary: Create an idempotent order
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: header
+          name: traceparent
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "./schemas/order.v1.json"
+            examples:
+              d1:
+                summary: D1 application pickup order
+                value:
+                  channel: app
+                  storeId: MK5
+                  customerRef: M-000001
+                  lines:
+                    - { sku: SKU-023057, qty: 2 }
+                    - { sku: SKU-005546, qty: 1 }
+                  paymentMethod: pay_at_store
+      responses:
+        "201":
+          description: Order created and inventory reserved
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/order-response.v1.json"
+              examples:
+                created:
+                  value:
+                    orderId: ORD-DEMO-0001
+                    status: PAY_AT_STORE
+                    pickupCode: A1B2-MK5
+                    total: 88626
+        "202":
+          description: Accepted while inventory is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/order-response.v1.json"
+              examples:
+                pending:
+                  value:
+                    orderId: ORD-DEMO-0002
+                    status: PENDING_STOCK
+                    total: 88626
+        "409":
+          description: Insufficient stock
+        "422":
+          description: Invalid order or idempotency key reused with another payload
+  /v1/orders/{orderId}:
+    get:
+      responses:
+        "200":
+          description: Order state and lines
+        "404":
+          description: Order not found
+    patch:
+      summary: Replace order lines before picking starts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [lines]
+              properties:
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [sku, qty]
+                    properties:
+                      sku: { type: string, pattern: "^SKU-[0-9]{6}$" }
+                      qty: { type: integer, minimum: 1, maximum: 99 }
+      responses:
+        "200":
+          description: Order lines and total updated; change is relayed to the POS adapter
+        "409":
+          description: Order is no longer editable or stock is insufficient
+        "422":
+          description: Invalid order lines
+    delete:
+      summary: Soft-delete an order by cancelling it and retaining its history
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "202":
+          description: Cancellation accepted; stock is released and POS hold is cleared
+        "409":
+          description: Order cannot be cancelled in its current state
+  /v1/stores/{storeId}/orders:
+    get:
+      responses:
+        "200":
+          description: Store picking queue
+  /v1/orders/{orderId}/ready:
+    post:
+      responses:
+        "200":
+          description: Order marked ready
+        "409":
+          description: Illegal state transition
+  /v1/orders/{orderId}/pay:
+    post:
+      responses:
+        "200":
+          description: POS sale accepted
+        "409":
+          description: Order is not loaded in POS
+  /v1/orders/{orderId}/cancellations:
+    post:
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "202":
+          description: Cancellation accepted idempotently
+        "409":
+          description: Order cannot be cancelled in its current state
+  /v1/pickups/{pickupCode}:
+    get:
+      responses:
+        "200":
+          description: POS basket loaded
+        "404":
+          description: Pickup code not found
+        "409":
+          description: Order is not ready or pickup already used
+  /admin/toggles:
+    post:
+      responses:
+        "200":
+          description: Fault-injection flags updated
+  /v1/whatsapp/suggestions:
+    post:
+      responses:
+        "200":
+          description: Product suggestions from simulated text
+        "422":
+          description: Invalid message
+  /admin/dlq/{id}/replay:
+    post:
+      responses:
+        "202":
+          description: DLQ message scheduled for replay
+        "404":
+          description: DLQ message not found

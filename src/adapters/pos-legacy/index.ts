@@ -1,0 +1,227 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { CloudEvent, MessageBus } from "../../messaging/bus.js";
+import type { OrderLine } from "../../modules/orders/index.js";
+import type { Observability } from "../../observability/index.js";
+
+export class PosLegacyAdapter {
+  constructor(
+    private readonly pos: DatabaseSync,
+    private readonly omni: DatabaseSync,
+    private readonly bus: MessageBus,
+    private readonly observability: Observability
+  ) {}
+
+  receiveOrderCreated(event: CloudEvent): void {
+    const data = event.data as { orderId: string; storeId: string };
+    const toggle = this.omni.prepare("SELECT enabled FROM app_toggles WHERE name = ?")
+      .get(`pos-${data.storeId}`) as { enabled: number } | undefined;
+    if (toggle && !toggle.enabled) throw new Error(`POS adapter ${data.storeId} is unavailable`);
+    if (event.type === "order.partial") {
+      this.receivePartialOrder(event);
+      return;
+    }
+    const orderData = event.data as {
+      orderId: string; storeId: string; lines: Array<{ sku: string; qty: number; price: number }>;
+    };
+
+    this.pos.exec("BEGIN IMMEDIATE");
+    try {
+      const received = this.pos.prepare("SELECT EVENT_ID FROM INBOX_EVENT WHERE EVENT_ID = ?").get(event.id);
+      if (received) {
+        this.pos.exec("COMMIT");
+        return;
+      }
+      const mapSku = this.pos.prepare("SELECT plu FROM POS_SKU_MAP WHERE sku = ?");
+      const insertHold = this.pos.prepare(`
+        INSERT INTO TRX_HOLD (NO_HOLD, KD_PESANAN, KD_BRG, QTY, STATUS)
+        VALUES (?, ?, ?, ?, 'HELD')
+      `);
+      const holdId = `H-${orderData.orderId}`;
+      for (const line of orderData.lines) {
+        const mapping = mapSku.get(line.sku) as { plu: string } | undefined;
+        if (!mapping) throw new Error(`POS product mapping missing for ${line.sku}`);
+        insertHold.run(holdId, orderData.orderId, mapping.plu, line.qty);
+      }
+      this.pos.prepare("INSERT INTO INBOX_EVENT VALUES (?, ?)").run(event.id, new Date().toISOString());
+      this.pos.exec("COMMIT");
+    } catch (error) {
+      this.pos.exec("ROLLBACK");
+      throw error;
+    }
+
+    const traceId = event.traceparent.split("-")[1] ?? "";
+    this.observability.trace(traceId, orderData.orderId, "pos-adapter", "order.created.received");
+    this.bus.publish(`order.posted.${orderData.storeId}`, {
+      id: randomUUID(),
+      type: "order.posted_to_pos",
+      source: "/adapters/pos-legacy",
+      time: new Date().toISOString(),
+      datacontenttype: "application/json",
+      traceparent: event.traceparent,
+      data: { orderId: orderData.orderId, storeId: orderData.storeId }
+    });
+  }
+
+  receiveOrderUpdated(event: CloudEvent): void {
+    const data = event.data as {
+      orderId: string; storeId: string; lines: Array<{ sku: string; qty: number }>;
+    };
+    const toggle = this.omni.prepare("SELECT enabled FROM app_toggles WHERE name = ?")
+      .get(`pos-${data.storeId}`) as { enabled: number } | undefined;
+    if (toggle && !toggle.enabled) throw new Error(`POS adapter ${data.storeId} is unavailable`);
+
+    this.pos.exec("BEGIN IMMEDIATE");
+    try {
+      if (this.pos.prepare("SELECT EVENT_ID FROM INBOX_EVENT WHERE EVENT_ID = ?").get(event.id)) {
+        this.pos.exec("COMMIT");
+        return;
+      }
+      this.pos.prepare("DELETE FROM TRX_HOLD WHERE KD_PESANAN = ? AND STATUS = 'HELD'").run(data.orderId);
+      const getPlu = this.pos.prepare("SELECT plu FROM POS_SKU_MAP WHERE sku = ?");
+      const insertHold = this.pos.prepare(`
+        INSERT INTO TRX_HOLD (NO_HOLD, KD_PESANAN, KD_BRG, QTY, STATUS)
+        VALUES (?, ?, ?, ?, 'HELD')
+      `);
+      for (const line of data.lines) {
+        const mapping = getPlu.get(line.sku) as { plu: string } | undefined;
+        if (!mapping) throw new Error(`POS product mapping missing for ${line.sku}`);
+        insertHold.run(`H-${data.orderId}`, data.orderId, mapping.plu, line.qty);
+      }
+      this.pos.prepare("INSERT INTO INBOX_EVENT VALUES (?, ?)").run(event.id, new Date().toISOString());
+      this.pos.exec("COMMIT");
+    } catch (error) {
+      this.pos.exec("ROLLBACK");
+      throw error;
+    }
+
+    const traceId = event.traceparent.split("-")[1] ?? "";
+    this.observability.trace(traceId, data.orderId, "pos-adapter", "order.updated.received");
+  }
+
+  receiveOrderCancelled(event: CloudEvent): void {
+    const data = event.data as { orderId: string; storeId: string };
+    const toggle = this.omni.prepare("SELECT enabled FROM app_toggles WHERE name = ?")
+      .get(`pos-${data.storeId}`) as { enabled: number } | undefined;
+    if (toggle && !toggle.enabled) throw new Error(`POS adapter ${data.storeId} is unavailable`);
+
+    this.pos.exec("BEGIN IMMEDIATE");
+    try {
+      if (this.pos.prepare("SELECT EVENT_ID FROM INBOX_EVENT WHERE EVENT_ID = ?").get(event.id)) {
+        this.pos.exec("COMMIT");
+        return;
+      }
+      this.pos.prepare("DELETE FROM TRX_HOLD WHERE KD_PESANAN = ? AND STATUS = 'HELD'").run(data.orderId);
+      this.pos.prepare("INSERT INTO INBOX_EVENT VALUES (?, ?)").run(event.id, new Date().toISOString());
+      this.pos.exec("COMMIT");
+    } catch (error) {
+      this.pos.exec("ROLLBACK");
+      throw error;
+    }
+
+    const traceId = event.traceparent.split("-")[1] ?? "";
+    this.observability.trace(traceId, data.orderId, "pos-adapter", "order.cancelled.received");
+  }
+
+  private receivePartialOrder(event: CloudEvent): void {
+    const data = event.data as { orderId: string; missingSkus: string[] };
+    this.pos.exec("BEGIN IMMEDIATE");
+    try {
+      if (this.pos.prepare("SELECT EVENT_ID FROM INBOX_EVENT WHERE EVENT_ID = ?").get(event.id)) {
+        this.pos.exec("COMMIT");
+        return;
+      }
+      const getPlu = this.pos.prepare("SELECT plu FROM POS_SKU_MAP WHERE sku = ?");
+      const removeHold = this.pos.prepare(`
+        DELETE FROM TRX_HOLD WHERE KD_PESANAN = ? AND KD_BRG = ? AND STATUS = 'HELD'
+      `);
+      for (const sku of data.missingSkus) {
+        const mapping = getPlu.get(sku) as { plu: string } | undefined;
+        if (!mapping) throw new Error(`POS product mapping missing for ${sku}`);
+        removeHold.run(data.orderId, mapping.plu);
+      }
+      this.pos.prepare("INSERT INTO INBOX_EVENT VALUES (?, ?)").run(event.id, new Date().toISOString());
+      this.pos.exec("COMMIT");
+    } catch (error) {
+      this.pos.exec("ROLLBACK");
+      throw error;
+    }
+    const traceId = event.traceparent.split("-")[1] ?? "";
+    this.observability.trace(traceId, data.orderId, "pos-adapter", "order.partial.received");
+  }
+
+  loadBasket(orderId: string): OrderLine[] {
+    const rows = this.pos.prepare(`
+      SELECT m.sku, b.QTY AS qty, p.NM_BRG AS name, p.HRG_JUAL AS price
+      FROM TRX_HOLD b
+      JOIN MST_BRG p ON p.KD_BRG = b.KD_BRG
+      JOIN POS_SKU_MAP m ON m.plu = b.KD_BRG
+      WHERE b.KD_PESANAN = ? AND b.STATUS = 'HELD'
+      ORDER BY b.KD_BRG
+    `).all(orderId);
+    return rows.map((row) => ({
+      sku: String(row.sku),
+      name: String(row.name),
+      qty: Number(row.qty),
+      price: Number(row.price)
+    }));
+  }
+
+  createSale(orderId: string, total: number, customerRef: string | undefined, traceparent: string): string {
+    const existing = this.pos.prepare(`
+      SELECT j.NO_STRUK AS receiptNo FROM TRX_JUAL j
+      JOIN TRX_JUAL_DTL d ON d.NO_STRUK = j.NO_STRUK
+      JOIN TRX_HOLD h ON h.KD_BRG = d.KD_BRG AND h.KD_PESANAN = ?
+      LIMIT 1
+    `).get(orderId) as { receiptNo: string } | undefined;
+    if (existing) return existing.receiptNo;
+
+    const holdLines = this.pos.prepare(`
+      SELECT KD_BRG AS plu, QTY AS qty FROM TRX_HOLD
+      WHERE KD_PESANAN = ? AND STATUS = 'HELD'
+    `).all(orderId) as Array<{ plu: string; qty: number }>;
+    if (holdLines.length === 0) throw new Error(`No held POS basket for ${orderId}`);
+    const receiptNo = `R-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 4).toUpperCase()}`;
+    this.pos.exec("BEGIN IMMEDIATE");
+    try {
+      this.pos.prepare("INSERT INTO TRX_JUAL VALUES (?, ?, ?, ?)")
+        .run(receiptNo, new Date().toISOString(), total, customerRef ?? null);
+      const insertDetail = this.pos.prepare("INSERT INTO TRX_JUAL_DTL VALUES (?, ?, ?, ?)");
+      const product = this.pos.prepare("SELECT HRG_JUAL FROM MST_BRG WHERE KD_BRG = ?");
+      for (const line of holdLines) {
+        const row = product.get(line.plu) as { HRG_JUAL: number };
+        insertDetail.run(receiptNo, line.plu, line.qty, row.HRG_JUAL);
+      }
+      this.pos.prepare("UPDATE TRX_HOLD SET STATUS = 'PAID' WHERE KD_PESANAN = ? AND STATUS = 'HELD'").run(orderId);
+      this.pos.exec("COMMIT");
+    } catch (error) {
+      this.pos.exec("ROLLBACK");
+      throw error;
+    }
+
+    const traceId = traceparent.split("-")[1] ?? "";
+    this.observability.trace(traceId, orderId, "pos-adapter", "sale.completed");
+    this.bus.publish("sale.completed.MK5", {
+      id: `sale-${orderId}`,
+      type: "sale.completed",
+      source: "/adapters/pos-legacy",
+      time: new Date().toISOString(),
+      datacontenttype: "application/json",
+      traceparent,
+      data: { orderId, receiptNo, customerRef: customerRef ?? null, total }
+    });
+    return receiptNo;
+  }
+
+  summary(): { heldRows: number; saleCount: number; legacyRows: Array<Record<string, unknown>> } {
+    const heldRows = this.pos.prepare("SELECT COUNT(*) AS count FROM TRX_HOLD").get() as { count: number };
+    const saleCount = this.pos.prepare("SELECT COUNT(*) AS count FROM TRX_JUAL").get() as { count: number };
+    const legacyRows = this.pos.prepare(`
+      SELECT h.KD_PESANAN AS orderId, h.KD_BRG AS plu, p.NM_BRG AS name,
+        h.QTY AS qty, h.STATUS AS status
+      FROM TRX_HOLD h JOIN MST_BRG p ON p.KD_BRG = h.KD_BRG
+      ORDER BY h.KD_PESANAN
+    `).all() as Array<Record<string, unknown>>;
+    return { heldRows: heldRows.count, saleCount: saleCount.count, legacyRows };
+  }
+}

@@ -1,0 +1,124 @@
+# Prototype Order-to-POS
+
+Bukti konsep akademik untuk alur pesanan aplikasi/WhatsApp → Order Hub → antrean → adaptor POS → scan kasir. Aplikasi ini tidak terhubung ke Manna Kampus/Mirota dan seluruh produk, gerai, dan anggota adalah data fiktif.
+
+## Menjalankan di Windows
+
+Persyaratan: Node.js 24 dan npm. Docker tidak diperlukan.
+
+```powershell
+npm install
+npm run dev
+```
+
+Server berjalan sebagai satu API Gateway dan lima server UI pada port berbeda:
+
+| Aplikasi | URL |
+|---|---|
+| API Gateway | `http://127.0.0.1:3000` |
+| Pelanggan | `http://127.0.0.1:3001` |
+| CS WhatsApp | `http://127.0.0.1:3002` |
+| Picker | `http://127.0.0.1:3003` |
+| POS | `http://127.0.0.1:3004` |
+| Admin integrasi | `http://127.0.0.1:3005` |
+
+Setiap portal punya endpoint dan port sendiri, tanpa navbar pengalih aplikasi. Buka URL portal yang diperlukan secara langsung. Semua portal memakai satu API Gateway, satu koneksi database, dan satu worker agar data serta pemrosesan event tetap konsisten. Data SQLite dibuat di `data\omni.db` dan `data\legacy_pos.db`. Untuk reset demo, hentikan server lalu hapus hanya kedua file DB tersebut.
+
+Runtime memakai `node:sqlite` bawaan Node 24, bukan `better-sqlite3`, sehingga tidak perlu kompilasi native. `BUS=sqlite` adalah default. `BUS=rabbit` belum disediakan; bila dipilih, server berhenti dengan pesan yang jelas.
+
+Konfigurasi dapat ditaruh di `.env` (mulai dari [.env.example](./.env.example)):
+
+| Variabel | Default | Fungsi |
+|---|---:|---|
+| `HOST` | `127.0.0.1` | Alamat bind untuk gateway dan semua portal |
+| `API_PORT` | `3000` | Port API Gateway |
+| `CUSTOMER_PORT` | `3001` | Port aplikasi pelanggan |
+| `CS_PORT` | `3002` | Port konsol CS |
+| `PICKER_PORT` | `3003` | Port aplikasi picker |
+| `POS_PORT` | `3004` | Port simulator POS |
+| `ADMIN_PORT` | `3005` | Port dashboard admin integrasi |
+| `DATABASE_PATH` | `./data/omni.db` | Database platform Omni |
+| `BUS` | `sqlite` | Implementasi `MessageBus` |
+| `RETRY_MAX` | `6` | Percobaan gagal sebelum DLQ |
+| `CB_FAILURE_RATE` | `0.5` | Ambang kegagalan breaker dari 20 hasil terakhir |
+| `CB_OPEN_SECONDS` | `30` | Durasi OPEN sebelum HALF-OPEN |
+| `TIME_SCALE` | `1` | Skala jeda retry dan durasi breaker untuk demo |
+
+Untuk mempercepat D2 sambil memberi dashboard waktu menampilkan retry, atur `.env` menjadi `TIME_SCALE=0.2`. Nilai default tetap memakai backoff 1, 2, 4, 8, 16, 32 detik dengan jitter ±30% dan breaker OPEN 30 detik.
+
+## Skenario manual D1–D6
+
+Buka URL aplikasi pada tabel di atas. Tiap aplikasi terbuka langsung pada halaman masing-masing; tidak ada pemilih peran atau login demo. API Gateway dan portal hanya untuk simulasi lokal, bukan untuk diekspos ke jaringan publik.
+
+| ID | Cara memperagakan | Bukti yang diharapkan |
+|---|---|---|
+| **D1** | Di Pelanggan tambahkan 2 × `Beras Pulen 5 kg` dan 1 × `Minyak Goreng 1 L` → Buat pesanan. Buka Picker → Siap diambil. Buka POS → masukkan kode ambil → Bayar. | Total Rp88.626; keranjang POS terisi oleh adaptor; indikator **0 item diketik manual**; status COMPLETED; 8 poin dan 2 kupon. |
+| **D2** | Atur `TIME_SCALE=0.2`, jalankan ulang server. Di Admin integrasi matikan Modul Stok dan Adaptor POS MK5. Buat order aplikasi. Tunggu breaker OPEN, hidupkan Modul Stok saja, tunggu order dibuat dan retry adaptor masuk DLQ. Hidupkan adaptor lalu klik Replay. | Pelanggan menerima 202/PENDING_STOCK tanpa pickup code; dashboard memperlihatkan retry berikutnya, jeda backoff, breaker OPEN, dan jumlah percobaan gagal di DLQ; Replay membuat dua baris item POS tepat satu kali. |
+| **D3** | Kirim dua `POST /v1/orders` dengan `Idempotency-Key` UUID yang sama dan payload identik; lalu ulangi key itu dengan payload berbeda. | Pesanan dan respons pertama tidak terduplikasi; payload berbeda mendapat 422 problem+json. |
+| **D4** | CS WhatsApp → pesan `minyak goreng 2, terigu 1` → Cari saran produk → Kirim ke Order Hub. Picker siapkan, lalu scan di POS. | SKU disarankan dan divalidasi sebagai Order v1; pesanan WhatsApp masuk ke keranjang POS yang sama. |
+| **D5** | Dua klien mengirim pesanan `SKU-700001` di MK5 hampir bersamaan; produk Tepung Terigu Demo ini disiapkan dengan stok 1. | Dari 20 request paralel: tepat 1 sukses, 19 mendapat 409 out-of-stock. |
+| **D6** | Kirim `POST /v1/orders` dengan `qty: 0` atau `storeId` tidak sah. | 422 application/problem+json; tidak ada order/outbox yang tercipta. |
+
+### CRUD pesanan
+
+Di portal Pelanggan, pilih anggota untuk melihat riwayatnya. Setiap pesanan dapat dibuka detailnya; item bisa ditambah, diubah, atau dihapus sebelum picking dimulai. Perubahan divalidasi terhadap stok dan disinkronkan ke adaptor POS. Tombol **Batalkan** memakai soft delete: stok dan hold POS dilepas, sementara pesanan beserta riwayat status tetap tersimpan.
+
+### Naskah demo video (±2,5 menit)
+
+1. **20 dtk:** “Ini kendala yang kami alami: saat sistem hilir terganggu, pesanan tetap perlu tercatat dan tidak diketik ulang.”
+2. **40 dtk:** D1—buat pesanan, picker menyiapkan, kasir scan kode, tunjukkan struk, poin/kupon dan “0 item diketik manual”.
+3. **40 dtk:** D2—matikan stok dan adaptor POS, buat pesanan, tunjukkan 202, breaker dan DLQ, pulihkan lalu replay.
+4. **30 dtk:** D4—teks simulasi WhatsApp diterjemahkan menjadi SKU dan dikirim lewat formulir CS.
+5. **20 dtk:** D3/D5—tunjukkan respons idempotensi dan satu penolakan stok terakhir.
+
+## Uji dan bukti
+
+```powershell
+npm test
+npm run typecheck
+```
+
+Uji integrasi D1–D6, transactional outbox saat relay mati/hidup, duplikasi event `order.created`, pemisahan antrean MK5/MK1, pembatalan Saga, dan picking PARTIAL terdapat di `tests/integration/scenarios.test.ts`. Unit mesin status, kupon/poin, backoff+jitter, dan threshold breaker berada di `tests/unit/`. Kontrak request/response/event dan contoh OpenAPI/AsyncAPI diperiksa di `tests/contract/`.
+
+## Perilaku 1–14 → implementasi dan bukti
+
+| # | Lokasi inti | Uji |
+|---:|---|---|
+| 1. Transactional Outbox | `src/modules/orders/index.ts`, `src/messaging/bus.ts` | `outbox relay resumes without losing events` |
+| 2. Idempotency-Key 24 jam | `src/modules/orders/index.ts`, `src/server.ts` | `D3 same idempotency key...` |
+| 3. Validasi gateway JSON Schema | `contracts/schemas/order.v1.json`, `src/server.ts` | `D6 schema and store validation...`; contract tests |
+| 4. Reservasi stok atomik | `src/modules/inventory/index.ts` | `D5 exactly one of 20 concurrent orders...` |
+| 5. Circuit breaker + PENDING_STOCK | `src/modules/inventory/index.ts`, `src/modules/orders/index.ts` | `D2 stock and POS outage...`; breaker threshold unit test |
+| 6. Exponential backoff + jitter | `src/messaging/retry.ts`, `src/messaging/bus.ts` | `retry backoff grows exponentially...` |
+| 7. DLQ dan replay | `src/messaging/bus.ts`, `src/server.ts` | `D2 stock and POS outage...` |
+| 8. Content-Based Router/bulkhead per gerai | `src/messaging/bus.ts`, `src/modules/orders/index.ts` | `a stuck MK5 queue does not block delivery to MK1` |
+| 9. ACL dan Content Enricher PLU | `src/adapters/pos-legacy/index.ts` | D1 memeriksa PLU legacy hasil pemetaan SKU |
+| 10. Idempotent Receiver | `src/adapters/pos-legacy/index.ts` | `outbox relay resumes... duplicate order.created...` |
+| 11. Saga kompensasi stok/cancel/PARTIAL | `src/modules/orders/index.ts`, `src/modules/inventory/index.ts`, adaptor POS | `saga cancellation releases...`; `partial picking releases...` |
+| 12. Loyalti | `src/modules/loyalty/rewards.ts`, `src/modules/loyalty/index.ts` | Unit Rp88.626; D1 memeriksa 8 poin + 2 kupon |
+| 13. Correlation dan tracing | `src/observability/index.ts`, `src/server.ts` | D1 memeriksa trace_id konsisten di `trace_events`; log JSON muncul saat `npm test` |
+| 14. Message Translator WhatsApp | `src/adapters/whatsapp/index.ts` | `D4 WhatsApp translator suggests SKU lines...` |
+
+## Peta fitur → konsep IAK
+
+| Fitur prototype | Konsep yang diperagakan |
+|---|---|
+| API resource dan kontrak order | REST, JSON Schema, API Gateway |
+| Outbox + `MessageBus` + router gerai | Transactional Outbox, asynchronous messaging, Content-Based Router, Bulkhead |
+| Idempotency key dan inbox adaptor | Idempotent Producer/Receiver |
+| Reservasi dan kompensasi | Race condition, Saga, transactional consistency |
+| POS legacy adapter | Anti-Corruption Layer, Content Enricher |
+| Toggle, retry, breaker, DLQ | Fault tolerance, exponential backoff+jitter, circuit breaker |
+| `traceparent`, JSON log, timeline | W3C Trace Context dan observabilitas |
+| Form CS dan saran SKU | Message Translator, Normalizer, Canonical Data Model |
+| Portal dengan port terpisah | Pemisahan endpoint aplikasi untuk demonstrasi lokal |
+
+## Batasan dan penyimpangan
+
+- RabbitMQ/RabbitBus tidak dibuat; `SqliteBus` adalah satu-satunya adapter aktif dan default, sesuai opsi “boleh dilewati” pada brief.
+- D8 (consent/registrasi) dan uji beban k6 tidak dikerjakan karena opsional. D7 (timeline trace) tersedia di dashboard.
+- SQLite, API tanpa autentikasi, data POS, dan pembayaran sepenuhnya simulasi; tidak ada koneksi ke POS, katalog, WhatsApp, atau data pribadi nyata. Semua route API dapat dipanggil tanpa login, jadi jangan bind ke jaringan publik.
+- Dashboard memakai polling satu detik, bukan SSE. CB mengikuti ambang 50% dari 20 hasil terakhir; retry pending diproses worker yang berjalan tiap 100 ms.
+- Dependency dikunci melalui `package-lock.json`; upgrade framework perlu divalidasi dengan tes sebelum diterapkan.
+
+Layar memakai nama dan data contoh generik serta menampilkan label prototype; tidak menyalin logo, identitas visual, foto, atau teks dari situs Manna Kampus.

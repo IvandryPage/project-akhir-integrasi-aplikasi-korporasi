@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createApplication, createPortalApplication, type PortalName, type ServerConfig } from "../../src/server.js";
+
+const config: ServerConfig = {
+  host: "127.0.0.1",
+  apiPort: 3000,
+  portalPorts: { customer: 3001, cs: 3002, picker: 3003, pos: 3004, admin: 3005 }
+};
+
+test("each app endpoint serves its own page without navigation or role login", async () => {
+  const portals: PortalName[] = ["customer", "cs", "picker", "pos", "admin"];
+  for (const name of portals) {
+    const app = createPortalApplication(name, config);
+    try {
+      const response = await app.inject({ method: "GET", url: "/" });
+      assert.equal(response.statusCode, 200);
+      assert.match(response.body, new RegExp(`data-app-view="${name}"`));
+      assert.ok(response.body.includes('data-api-base="http://127.0.0.1:3000"'));
+      assert.doesNotMatch(response.body, /<nav\b|<a\b|data-portal/);
+      assert.doesNotMatch(response.body, /role-select|v1\/auth\/login/);
+      assert.equal((await app.inject({ method: "GET", url: "/health" })).json().portal, name);
+    } finally {
+      await app.close();
+    }
+  }
+});
+
+test("API Gateway handles portal CORS preflight for order creation", async () => {
+  const runtime = await createApplication({
+    databasePath: ":memory:",
+    posDatabasePath: ":memory:",
+    corsOrigins: ["http://127.0.0.1:3001"],
+    startWorkers: false
+  });
+  try {
+    const response = await runtime.app.inject({
+      method: "OPTIONS",
+      url: "/v1/orders",
+      headers: {
+        origin: "http://127.0.0.1:3001",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type,idempotency-key"
+      }
+    });
+    assert.equal(response.statusCode, 204);
+    assert.equal(response.headers["access-control-allow-origin"], "http://127.0.0.1:3001");
+    assert.match(String(response.headers["access-control-allow-headers"]), /idempotency-key/i);
+    assert.match(String(response.headers["access-control-allow-methods"]), /PATCH/);
+    assert.match(String(response.headers["access-control-allow-methods"]), /DELETE/);
+  } finally {
+    await runtime.close();
+  }
+});

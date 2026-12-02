@@ -1,0 +1,116 @@
+asyncapi: 3.0.0
+info:
+  title: Order-to-POS Events
+  version: 1.0.0
+  description: CloudEvents transported by the SQLite MessageBus prototype
+servers:
+  local:
+    host: localhost
+    pathname: local SQLite database
+    protocol: sqlite
+channels:
+  orderCreated:
+    address: order.created.{storeId}
+    messages:
+      orderCreated:
+        $ref: "#/components/messages/orderCreated"
+  orderPosted:
+    address: order.posted.{storeId}
+    messages:
+      orderPosted:
+        $ref: "#/components/messages/orderPosted"
+  orderUpdated:
+    address: order.created.{storeId}
+    messages:
+      orderUpdated:
+        $ref: "#/components/messages/orderUpdated"
+  orderCancelled:
+    address: order.created.{storeId}
+    messages:
+      orderCancelled:
+        $ref: "#/components/messages/orderCancelled"
+components:
+  messages:
+    orderCreated:
+      name: order.created
+      payload:
+        $ref: "./schemas/order-created.v1.json"
+      examples:
+        - name: D1
+          payload:
+            id: c04fb6d3-b9a2-4116-a5a2-f245b0f14049
+            type: order.created
+            source: /order-hub
+            time: "2026-12-02T12:00:00.000Z"
+            datacontenttype: application/json
+            traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+            data:
+              orderId: ORD-DEMO-0001
+              storeId: MK5
+              channel: app
+              customerRef: M-000001
+              total: 88626
+              lines:
+                - { sku: SKU-023057, qty: 2, price: 30000 }
+                - { sku: SKU-005546, qty: 1, price: 28626 }
+    orderPosted:
+      name: order.posted_to_pos
+      payload:
+        type: object
+        required: [id, type, source, time, traceparent, data]
+        properties:
+          id: { type: string }
+          type: { const: order.posted_to_pos }
+          source: { type: string }
+          time: { type: string, format: date-time }
+          traceparent: { type: string }
+          data:
+            type: object
+            required: [orderId, storeId]
+            properties:
+              orderId: { type: string }
+              storeId: { type: string }
+    orderUpdated:
+      name: order.updated
+      payload:
+        type: object
+        required: [id, type, source, time, traceparent, data]
+        properties:
+          id: { type: string }
+          type: { const: order.updated }
+          source: { type: string }
+          time: { type: string, format: date-time }
+          traceparent: { type: string }
+          data:
+            type: object
+            required: [orderId, storeId, total, lines]
+            properties:
+              orderId: { type: string }
+              storeId: { type: string }
+              total: { type: integer }
+              lines:
+                type: array
+                items:
+                  type: object
+                  required: [sku, qty, price]
+                  properties:
+                    sku: { type: string }
+                    qty: { type: integer }
+                    price: { type: integer }
+    orderCancelled:
+      name: order.cancelled
+      payload:
+        type: object
+        required: [id, type, source, time, traceparent, data]
+        properties:
+          id: { type: string }
+          type: { const: order.cancelled }
+          source: { type: string }
+          time: { type: string, format: date-time }
+          traceparent: { type: string }
+          data:
+            type: object
+            required: [orderId, storeId]
+            properties:
+              orderId: { type: string }
+              storeId: { type: string }
