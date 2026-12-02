@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS ord_orders (
   order_id TEXT PRIMARY KEY, channel TEXT NOT NULL, store_id TEXT NOT NULL,
   customer_ref TEXT, payment_method TEXT NOT NULL, status TEXT NOT NULL,
   pickup_code TEXT UNIQUE, total INTEGER NOT NULL, created_at TEXT NOT NULL,
-  trace_id TEXT NOT NULL, payment_status TEXT NOT NULL DEFAULT 'UNPAID'
+  trace_id TEXT NOT NULL, payment_status TEXT NOT NULL DEFAULT 'UNPAID',
+  unavailable_lines TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS ord_orders_customer_created
   ON ord_orders(customer_ref, created_at DESC);
@@ -112,6 +113,10 @@ export function initializeDatabases(omniPath = ":memory:", posPath = ":memory:")
   const omni = openDatabase(omniPath);
   const legacyPos = openDatabase(posPath);
   omni.exec(omniSchema);
+  const orderColumns = omni.prepare("PRAGMA table_info(ord_orders)").all() as Array<{ name: string }>;
+  if (!orderColumns.some(({ name }) => name === "unavailable_lines")) {
+    omni.exec("ALTER TABLE ord_orders ADD COLUMN unavailable_lines TEXT NOT NULL DEFAULT '[]'");
+  }
   const dlqColumns = omni.prepare("PRAGMA table_info(bus_dlq)").all() as Array<{ name: string }>;
   if (!dlqColumns.some(({ name }) => name === "attempts")) {
     omni.exec("ALTER TABLE bus_dlq ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0");

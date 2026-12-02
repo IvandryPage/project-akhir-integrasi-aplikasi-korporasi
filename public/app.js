@@ -10,6 +10,8 @@ let editingOrderLines = [];
 let currentPosOrder = null;
 let currentPosRewardsTimer = null;
 let lastCustomerRequest = null;
+let customerOrderSnapshot = null;
+let customerOrderPollFailed = false;
 const pickerMissingSelections = new Map();
 const money = (value) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -122,6 +124,7 @@ function renderCustomerOrders(orders) {
       <div class="customer-order-head"><strong>${escapeHtml(order.orderId)}</strong><span class="status-pill">${escapeHtml(friendlyStatus(order.status))}</span></div>
       <div class="customer-order-meta">${escapeHtml(order.storeId)} · ${new Date(order.createdAt).toLocaleString("id-ID")} · ${money(order.total)}</div>
       <div class="customer-order-lines">${lines}</div>
+      ${order.unavailableLines?.length ? `<div class="customer-order-notice" role="status" aria-live="polite"><strong>Barang tidak tersedia</strong><p>${order.unavailableLines.map((line) => `${escapeHtml(line.name)} × ${line.qty}`).join(" · ")}</p><small>Jumlah pesanan sudah disesuaikan.</small></div>` : ""}
       <div class="customer-order-actions">
         <button class="button button-secondary" data-order-view>Lihat detail</button>
         ${editable ? '<button class="button button-secondary" data-order-edit>Ubah item</button>' : ""}
@@ -132,15 +135,44 @@ function renderCustomerOrders(orders) {
   }).join("");
 }
 
-async function loadCustomerOrders() {
+async function loadCustomerOrders(isPolling = false) {
   const customerRef = document.querySelector("#customer-ref").value;
   const container = document.querySelector("#customer-orders");
-  container.innerHTML = '<div class="loading">Memuat pesanan…</div>';
+  if (!isPolling) container.innerHTML = '<div class="loading">Memuat pesanan…</div>';
   try {
     const result = await api(`/v1/orders?customerRef=${encodeURIComponent(customerRef)}`);
+    const signature = JSON.stringify(result.orders);
+    if (isPolling && customerOrderSnapshot?.customerRef === customerRef && customerOrderSnapshot.signature === signature) return;
+    const previousUnavailableOrders = customerOrderSnapshot?.customerRef === customerRef
+      ? customerOrderSnapshot.unavailableOrderIds
+      : new Set();
     renderCustomerOrders(result.orders);
+    if (isPolling) {
+      const newlyUnavailable = result.orders.filter((order) =>
+        order.unavailableLines?.length && !previousUnavailableOrders.has(order.orderId)
+      );
+      if (newlyUnavailable.length) {
+        const unavailableNames = [...new Set(newlyUnavailable.flatMap((order) => order.unavailableLines || []).map((line) => line.name))];
+        toast(unavailableNames.length
+          ? `Barang tidak tersedia: ${unavailableNames.join(", ")}. Pesanan diperbarui.`
+          : "Sebagian barang tidak tersedia. Pesanan diperbarui.");
+      }
+    }
+    customerOrderSnapshot = {
+      customerRef,
+      signature,
+      unavailableOrderIds: new Set(result.orders
+        .filter((order) => order.unavailableLines?.length)
+        .map((order) => order.orderId))
+    };
+    customerOrderPollFailed = false;
   } catch (error) {
-    container.innerHTML = `<div class="empty-state">${escapeHtml(error.message)}</div>`;
+    if (isPolling) {
+      if (!customerOrderPollFailed) toast(`Pembaruan pesanan gagal: ${error.message}`);
+      customerOrderPollFailed = true;
+    } else {
+      container.innerHTML = `<div class="empty-state">${escapeHtml(error.message)}</div>`;
+    }
   }
 }
 
@@ -282,7 +314,7 @@ document.querySelector("#customer-ref").addEventListener("change", () => {
   closeOrderEditor();
   loadCustomerOrders();
 });
-document.querySelector("#refresh-customer-orders").addEventListener("click", loadCustomerOrders);
+document.querySelector("#refresh-customer-orders").addEventListener("click", () => loadCustomerOrders());
 document.querySelector("#customer-orders").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-order-view], [data-order-edit], [data-order-delete]");
   if (!button) return;
@@ -648,6 +680,7 @@ document.querySelector("#load-trace").addEventListener("click", async () => {
 if (activePage === "app") {
   loadCatalog();
   loadCustomerOrders();
+  window.setInterval(() => loadCustomerOrders(true), 5000);
 }
 if (activePage === "cs") {
   loadCsCatalog();

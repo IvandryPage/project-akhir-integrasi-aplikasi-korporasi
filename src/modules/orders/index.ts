@@ -36,6 +36,7 @@ export interface OrderRecord extends OrderResponse {
   traceId: string;
   createdAt: string;
   lines: OrderLine[];
+  unavailableLines?: OrderLine[];
 }
 
 export class OrderHub {
@@ -180,10 +181,11 @@ export class OrderHub {
     const row = this.db.prepare(`
       SELECT order_id AS orderId, channel, store_id AS storeId, customer_ref AS customerRef,
         payment_method AS paymentMethod, status, pickup_code AS pickupCode, total,
-        trace_id AS traceId, created_at AS createdAt
+        trace_id AS traceId, created_at AS createdAt, unavailable_lines AS unavailableLines
       FROM ord_orders WHERE order_id = ?
-    `).get(orderId) as Omit<OrderRecord, "lines"> | undefined;
+    `).get(orderId) as (Omit<OrderRecord, "lines" | "unavailableLines"> & { unavailableLines: string }) | undefined;
     if (!row) return undefined;
+    const { unavailableLines: unavailableLinesJson, ...orderFields } = row;
     const lineRows = this.db.prepare(`
       SELECT l.sku, p.name, l.qty, l.price_at_order AS price
       FROM ord_order_lines l JOIN catalog_products p ON p.sku = l.sku
@@ -195,7 +197,13 @@ export class OrderHub {
       qty: Number(line.qty),
       price: Number(line.price)
     }));
-    return { ...row, lines, customerRef: row.customerRef ?? undefined };
+    const unavailableLines = JSON.parse(unavailableLinesJson) as OrderLine[];
+    return {
+      ...orderFields,
+      lines,
+      ...(unavailableLines.length ? { unavailableLines } : {}),
+      customerRef: orderFields.customerRef ?? undefined
+    };
   }
 
   listForCustomer(customerRef: string): OrderRecord[] {
@@ -310,10 +318,15 @@ export class OrderHub {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       if (partial) {
+        const unavailableLines = [
+          ...(order.unavailableLines ?? []),
+          ...order.lines.filter((line) => uniqueMissing.includes(line.sku))
+        ];
         this.inventory.releaseInTransaction(orderId, uniqueMissing);
         const deleteLine = this.db.prepare("DELETE FROM ord_order_lines WHERE order_id = ? AND sku = ?");
         for (const sku of uniqueMissing) deleteLine.run(orderId, sku);
-        this.db.prepare("UPDATE ord_orders SET total = ? WHERE order_id = ?").run(remainingTotal, orderId);
+        this.db.prepare("UPDATE ord_orders SET total = ?, unavailable_lines = ? WHERE order_id = ?")
+          .run(remainingTotal, JSON.stringify(unavailableLines), orderId);
       }
       if (from !== order.status) this.changeStatus(orderId, order.status, "PICKING", "picker-started");
       this.changeStatus(orderId, from, next, partial ? "picker-partial" : "picker-ready");

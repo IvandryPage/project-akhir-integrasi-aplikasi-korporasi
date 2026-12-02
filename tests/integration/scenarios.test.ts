@@ -367,12 +367,17 @@ test("partial picking releases the missing SKU and synchronizes the POS basket",
     assert.equal(partial.statusCode, 200);
     assert.equal(partial.json().status, "PARTIAL");
     assert.equal(partial.json().total, 60000);
+    assert.deepEqual(partial.json().unavailableLines, [{
+      sku: "SKU-005546", name: "Minyak Goreng 1 L", qty: 1, price: 28626
+    }]);
     await runtime.tick();
     assert.equal(runtime.omni.prepare("SELECT COUNT(*) AS count FROM ord_order_lines WHERE order_id = ?").get(created.json().orderId)?.count, 1);
     assert.equal(runtime.omni.prepare("SELECT qty_reserved FROM inv_stock WHERE store_id = 'MK5' AND sku = 'SKU-005546'").get()?.qty_reserved, 0);
     assert.equal(runtime.legacyPos.prepare("SELECT COUNT(*) AS count FROM TRX_HOLD WHERE KD_PESANAN = ?").get(created.json().orderId)?.count, 1);
     const ready = await request(runtime.app, runtime.tokens, "picker", "POST", `/v1/orders/${created.json().orderId}/ready`, {});
     assert.equal(ready.json().status, "READY");
+    const customerOrders = await request(runtime.app, runtime.tokens, "customer", "GET", "/v1/orders?customerRef=M-000001");
+    assert.deepEqual(customerOrders.json().orders[0].unavailableLines, partial.json().unavailableLines);
     const basket = await request(runtime.app, runtime.tokens, "pos-adapter", "GET", `/v1/pickups/${created.json().pickupCode}`);
     assert.equal(basket.json().items.length, 1);
     assert.equal(basket.json().total, 60000);
