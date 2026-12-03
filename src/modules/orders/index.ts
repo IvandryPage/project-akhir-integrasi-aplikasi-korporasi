@@ -37,6 +37,7 @@ export interface OrderRecord extends OrderResponse {
   createdAt: string;
   lines: OrderLine[];
   unavailableLines?: OrderLine[];
+  refundAmount?: number;
 }
 
 export class OrderHub {
@@ -181,7 +182,8 @@ export class OrderHub {
     const row = this.db.prepare(`
       SELECT order_id AS orderId, channel, store_id AS storeId, customer_ref AS customerRef,
         payment_method AS paymentMethod, status, pickup_code AS pickupCode, total,
-        trace_id AS traceId, created_at AS createdAt, unavailable_lines AS unavailableLines
+        trace_id AS traceId, created_at AS createdAt, unavailable_lines AS unavailableLines,
+        refund_amount AS refundAmount
       FROM ord_orders WHERE order_id = ?
     `).get(orderId) as (Omit<OrderRecord, "lines" | "unavailableLines"> & { unavailableLines: string }) | undefined;
     if (!row) return undefined;
@@ -356,6 +358,45 @@ export class OrderHub {
     return updated;
   }
 
+  resolvePartial(
+    orderId: string,
+    decision: "continue" | "refund"
+  ): { order: OrderRecord; refundAmount: number } {
+    const order = this.get(orderId);
+    if (!order) throw new OrderError(404, "order-not-found", "Pesanan tidak ditemukan.");
+    if (order.status !== "PARTIAL") {
+      throw new OrderError(409, "partial-decision-not-available", "Pesanan tidak menunggu keputusan barang kosong.");
+    }
+    if (decision === "continue") return { order: this.markReady(orderId), refundAmount: 0 };
+
+    const unavailableTotal = (order.unavailableLines ?? [])
+      .reduce((sum, line) => sum + line.qty * line.price, 0);
+    const refundAmount = ["pay_at_store", "cod"].includes(order.paymentMethod)
+      ? 0
+      : order.total + unavailableTotal;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.changeStatus(orderId, "PARTIAL", "REFUND", "customer-partial-refund");
+      this.db.prepare("UPDATE ord_orders SET payment_status = ?, refund_amount = ? WHERE order_id = ?")
+        .run(refundAmount > 0 ? "REFUNDED" : "UNPAID", refundAmount, orderId);
+      this.inventory.releaseInTransaction(orderId);
+      this.writeStockEvent(
+        "stock.released", orderId, order.storeId, order.traceId, makeTraceparent(order.traceId)
+      );
+      this.writeOutbox(this.event("order.cancelled", orderId, order.traceId, {
+        orderId, storeId: order.storeId
+      }), `order.created.${order.storeId}`);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    this.observability.trace(order.traceId, orderId, "order-hub", "customer.partial-refund");
+    const updated = this.get(orderId);
+    if (!updated) throw new Error(`Order disappeared after partial refund: ${orderId}`);
+    return { order: updated, refundAmount };
+  }
+
   getPickup(pickupCode: string): OrderRecord {
     const row = this.db.prepare("SELECT order_id FROM ord_orders WHERE pickup_code = ?").get(pickupCode) as { order_id: string } | undefined;
     if (!row) throw new OrderError(404, "pickup-not-found", "Kode ambil tidak ditemukan.");
@@ -378,6 +419,18 @@ export class OrderHub {
     this.changeStatus(order.orderId, "READY", "POSTED_TO_POS", "cashier-scanned-pickup");
     const updated = this.get(order.orderId);
     if (!updated) throw new Error(`Order disappeared after pickup: ${order.orderId}`);
+    return updated;
+  }
+
+  recordPayment(orderId: string): OrderRecord {
+    const order = this.get(orderId);
+    if (!order) throw new OrderError(404, "order-not-found", "Pesanan tidak ditemukan.");
+    if (order.status !== "POSTED_TO_POS" && order.status !== "COMPLETED") {
+      throw new OrderError(409, "invalid-order-state", "Pembayaran hanya dapat dicatat setelah pesanan dimuat ke POS.");
+    }
+    this.db.prepare("UPDATE ord_orders SET payment_status = 'PAID' WHERE order_id = ?").run(orderId);
+    const updated = this.get(orderId);
+    if (!updated) throw new Error(`Order disappeared after payment: ${orderId}`);
     return updated;
   }
 
@@ -466,7 +519,13 @@ export class OrderHub {
     const outbox = this.db.prepare(`
       SELECT COUNT(*) AS pending FROM outbox WHERE published_at IS NULL
     `).get();
-    return { counts, queues, pendingMessages, dlq, toggles, outbox, breakers: Object.fromEntries(
+    const recentOrderIds = this.db.prepare(`
+      SELECT order_id AS orderId FROM ord_orders ORDER BY created_at DESC LIMIT 50
+    `).all() as Array<{ orderId: string }>;
+    const recentOrders = recentOrderIds
+      .map(({ orderId }) => this.get(orderId))
+      .filter((order): order is OrderRecord => Boolean(order));
+    return { counts, queues, pendingMessages, dlq, toggles, outbox, recentOrders, breakers: Object.fromEntries(
       (this.db.prepare("SELECT store_id FROM ref_stores").all() as Array<{ store_id: string }>)
         .map(({ store_id }) => [store_id, this.inventory.breakerState(store_id)])
     ) };

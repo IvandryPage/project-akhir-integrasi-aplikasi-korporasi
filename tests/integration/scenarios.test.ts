@@ -79,9 +79,28 @@ test("D1 app order becomes a POS basket, is scanned once, completes, and earns 2
     const secondScan = await request(runtime.app, runtime.tokens, "pos-adapter", "GET", `/v1/pickups/${order.pickupCode}`);
     assert.equal(secondScan.statusCode, 409);
 
-    const sale = await request(runtime.app, runtime.tokens, "pos-adapter", "POST", `/v1/orders/${order.orderId}/pay`, {});
+    const invalidPayment = await request(runtime.app, runtime.tokens, "pos-adapter", "POST", `/v1/orders/${order.orderId}/pay`, {
+      method: "cash", amountPaid: order.total - 1
+    });
+    assert.equal(invalidPayment.statusCode, 422);
+    const sale = await request(runtime.app, runtime.tokens, "pos-adapter", "POST", `/v1/orders/${order.orderId}/pay`, {
+      method: "cash", amountPaid: order.total + 5000
+    });
     assert.equal(sale.statusCode, 200);
+    assert.equal(sale.json().changeDue, 5000);
+    const payment = runtime.legacyPos.prepare("SELECT METODE AS method, DIBAYAR AS paid, KEMBALI AS changeDue FROM TRX_PAYMENT WHERE KD_PESANAN = ?")
+      .get(order.orderId) as { method: string; paid: number; changeDue: number };
+    assert.deepEqual({ ...payment }, { method: "cash", paid: order.total + 5000, changeDue: 5000 });
+    const report = await request(runtime.app, runtime.tokens, "admin", "GET", `/admin/reports/sales?date=${new Date().toISOString().slice(0, 10)}`);
+    assert.equal(report.json().count, 1);
+    assert.equal(report.json().total, order.total);
     await runtime.tick();
+    const repeatedSale = await request(runtime.app, runtime.tokens, "pos-adapter", "POST", `/v1/orders/${order.orderId}/pay`, {
+      method: "cash", amountPaid: order.total + 5000
+    });
+    assert.equal(repeatedSale.statusCode, 200);
+    assert.equal(repeatedSale.json().receiptNo, sale.json().receiptNo);
+    assert.equal(runtime.omni.prepare("SELECT payment_status FROM ord_orders WHERE order_id = ?").get(order.orderId)?.payment_status, "PAID");
     const rewards = await request(runtime.app, runtime.tokens, "pos-adapter", "GET", `/v1/orders/${order.orderId}/rewards`);
     assert.equal(rewards.json().status, "COMPLETED");
     assert.equal(rewards.json().rewards.points, 8, JSON.stringify(rewards.json()));
@@ -374,12 +393,64 @@ test("partial picking releases the missing SKU and synchronizes the POS basket",
     assert.equal(runtime.omni.prepare("SELECT COUNT(*) AS count FROM ord_order_lines WHERE order_id = ?").get(created.json().orderId)?.count, 1);
     assert.equal(runtime.omni.prepare("SELECT qty_reserved FROM inv_stock WHERE store_id = 'MK5' AND sku = 'SKU-005546'").get()?.qty_reserved, 0);
     assert.equal(runtime.legacyPos.prepare("SELECT COUNT(*) AS count FROM TRX_HOLD WHERE KD_PESANAN = ?").get(created.json().orderId)?.count, 1);
-    const ready = await request(runtime.app, runtime.tokens, "picker", "POST", `/v1/orders/${created.json().orderId}/ready`, {});
-    assert.equal(ready.json().status, "READY");
+    const decision = await request(runtime.app, runtime.tokens, "customer", "POST", `/v1/orders/${created.json().orderId}/partial-decision`, { decision: "continue" });
+    assert.equal(decision.json().order.status, "READY");
+    assert.equal(decision.json().refundAmount, 0);
+    const qr = await request(runtime.app, runtime.tokens, "pos-adapter", "GET", `/v1/pickups/${created.json().pickupCode}/qr`);
+    assert.equal(qr.statusCode, 200);
+    assert.match(String(qr.headers["content-type"]), /image\/svg\+xml/);
+    assert.match(qr.body, /<svg/);
     const customerOrders = await request(runtime.app, runtime.tokens, "customer", "GET", "/v1/orders?customerRef=M-000001");
     assert.deepEqual(customerOrders.json().orders[0].unavailableLines, partial.json().unavailableLines);
     const basket = await request(runtime.app, runtime.tokens, "pos-adapter", "GET", `/v1/pickups/${created.json().pickupCode}`);
     assert.equal(basket.json().items.length, 1);
     assert.equal(basket.json().total, 60000);
+  } finally { await runtime.close(); }
+});
+
+test("customer can request a simulated refund after partial picking", async () => {
+  const runtime = await setup();
+  try {
+    const created = await request(runtime.app, runtime.tokens, "customer", "POST", "/v1/orders", {
+      ...demoOrder, paymentMethod: "qris"
+    }, { "Idempotency-Key": randomUUID() });
+    await runtime.tick();
+    await runtime.tick();
+    const partial = await request(runtime.app, runtime.tokens, "picker", "POST", `/v1/orders/${created.json().orderId}/ready`, {
+      partial: true, missingSkus: ["SKU-005546"]
+    });
+    assert.equal(partial.json().status, "PARTIAL");
+    const resolution = await request(runtime.app, runtime.tokens, "customer", "POST",
+      `/v1/orders/${created.json().orderId}/partial-decision`, { decision: "refund" });
+    assert.equal(resolution.statusCode, 200);
+    assert.equal(resolution.json().order.status, "REFUND");
+    assert.equal(resolution.json().refundAmount, created.json().total);
+    assert.equal(runtime.omni.prepare("SELECT payment_status AS status, refund_amount AS amount FROM ord_orders WHERE order_id = ?")
+      .get(created.json().orderId)?.status, "REFUNDED");
+    assert.equal(runtime.omni.prepare("SELECT qty_reserved FROM inv_stock WHERE store_id = 'MK5' AND sku = 'SKU-023057'")
+      .get()?.qty_reserved, 0);
+  } finally { await runtime.close(); }
+});
+
+test("privacy requests can be created, listed, and resolved in the demo workflow", async () => {
+  const runtime = await setup();
+  try {
+    const created = await request(runtime.app, runtime.tokens, "customer", "POST", "/v1/privacy/requests", {
+      memberRef: "M-000001", requestType: "ACCESS"
+    });
+    assert.equal(created.statusCode, 201);
+    assert.equal(created.json().status, "OPEN");
+    const listed = await request(runtime.app, runtime.tokens, "customer", "GET", "/v1/privacy/requests?memberRef=M-000001");
+    assert.equal(listed.json().requests[0].requestId, created.json().requestId);
+    const adminList = await request(runtime.app, runtime.tokens, "admin", "GET", "/admin/privacy/requests");
+    assert.equal(adminList.json().requests.length, 1);
+    const resolved = await request(runtime.app, runtime.tokens, "admin", "POST",
+      `/admin/privacy/requests/${created.json().requestId}/resolve`, { decision: "COMPLETED" });
+    assert.equal(resolved.json().status, "COMPLETED");
+    const shadow = await request(runtime.app, runtime.tokens, "admin", "POST", "/admin/toggles", { shadowMode: true });
+    assert.equal(shadow.json().toggles.find((toggle: { name: string }) => toggle.name === "shadow-mode").enabled, 1);
+    const closed = await request(runtime.app, runtime.tokens, "admin", "POST",
+      `/admin/privacy/requests/${created.json().requestId}/resolve`, { decision: "REJECTED" });
+    assert.equal(closed.statusCode, 409);
   } finally { await runtime.close(); }
 });

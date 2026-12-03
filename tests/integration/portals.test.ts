@@ -19,17 +19,25 @@ test("each app endpoint serves its own page without navigation or role login", a
       assert.ok(response.body.includes('data-api-base="http://127.0.0.1:3000"'));
       assert.doesNotMatch(response.body, /<nav\b|<a\b|data-portal/);
       assert.doesNotMatch(response.body, /role-select|v1\/auth\/login/);
+      if (name === "customer") {
+        assert.match(response.body, /id="customer-store"/);
+        assert.match(response.body, /id="catalog-search"/);
+      }
       if (name === "cs") {
         assert.match(response.body, /id="cs-product"/);
         assert.match(response.body, /id="add-cs-line"/);
         assert.match(response.body, /id="create-cs-order"/);
         assert.doesNotMatch(response.body, /chat-message|suggest-products/);
+        assert.match(response.body, /id="parse-cs-message"/);
       }
       if (name === "picker") {
+        assert.match(response.body, /id="picker-store"/);
         assert.match(response.body, /id="picker-ready-orders"/);
         assert.match(response.body, /id="picker-ready-count"/);
         assert.match(response.body, /Pesanan siap diambil/);
       }
+      if (name === "pos") assert.match(response.body, /id="pos-payment-method"/);
+      if (name === "admin") assert.match(response.body, /id="load-sales-report"/);
       assert.equal((await app.inject({ method: "GET", url: "/health" })).json().portal, name);
     } finally {
       await app.close();

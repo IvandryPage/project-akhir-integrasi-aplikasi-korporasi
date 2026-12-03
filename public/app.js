@@ -4,6 +4,7 @@ const activePage = pageByPortal[portal];
 const apiBase = document.body.dataset.apiBase;
 let cart = new Map();
 let csLines = [];
+let csSuggestedLines = [];
 let catalogProducts = [];
 let editingOrderId = null;
 let editingOrderLines = [];
@@ -88,9 +89,15 @@ async function api(path, { method = "GET", body, headers = {}, onResponse } = {}
 }
 
 function renderCatalog(products) {
-  document.querySelector("#product-count").textContent = `${products.length} produk`;
+  const search = document.querySelector("#catalog-search").value.trim().toLocaleLowerCase("id");
+  const category = document.querySelector("#catalog-category").value;
+  const visibleProducts = products.filter((product) =>
+    (!category || product.category === category) &&
+    (!search || `${product.name} ${product.sku} ${product.category}`.toLocaleLowerCase("id").includes(search))
+  );
+  document.querySelector("#product-count").textContent = `${visibleProducts.length} produk`;
   const icons = ["🛒", "🌾", "🧴", "📦", "🥫"];
-  document.querySelector("#catalog").innerHTML = products.map((product, index) => {
+  document.querySelector("#catalog").innerHTML = visibleProducts.length ? visibleProducts.map((product, index) => {
     const qty = cart.get(product.sku)?.qty || 0;
     return `<article class="product-row">
       <div class="product-art">${icons[index % icons.length]}</div>
@@ -98,17 +105,29 @@ function renderCatalog(products) {
       <span class="product-price">${money(product.price)}</span>
       <div class="quantity-control"><button data-cart="remove" data-sku="${product.sku}" aria-label="Kurangi">−</button><span>${qty}</span><button data-cart="add" data-sku="${product.sku}" aria-label="Tambah" ${product.available < 1 ? "disabled" : ""}>+</button></div>
     </article>`;
-  }).join("");
+  }).join("") : '<div class="empty-state">Tidak ada barang yang sesuai pencarian.</div>';
   renderCart();
 }
 
 async function loadCatalog() {
   try {
-    const result = await api("/v1/products?store=MK5");
+    const storeId = document.querySelector("#customer-store").value;
+    const result = await api(`/v1/products?store=${encodeURIComponent(storeId)}`);
     catalogProducts = result.products;
+    const categorySelect = document.querySelector("#catalog-category");
+    const categories = [...new Set(result.products.map((product) => product.category))].sort();
+    categorySelect.innerHTML = '<option value="">Semua kategori</option>' +
+      categories.map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join("");
     renderCatalog(result.products);
   } catch (error) { toast(error.message); }
 }
+
+document.querySelector("#catalog-search").addEventListener("input", () => renderCatalog(catalogProducts));
+document.querySelector("#catalog-category").addEventListener("change", () => renderCatalog(catalogProducts));
+document.querySelector("#customer-store").addEventListener("change", () => {
+  document.querySelector("#customer-store-label").textContent = document.querySelector("#customer-store").value;
+  loadCatalog();
+});
 
 function renderCustomerOrders(orders) {
   const container = document.querySelector("#customer-orders");
@@ -128,6 +147,7 @@ function renderCustomerOrders(orders) {
       <div class="customer-order-actions">
         <button class="button button-secondary" data-order-view>Lihat detail</button>
         ${editable ? '<button class="button button-secondary" data-order-edit>Ubah item</button>' : ""}
+        ${order.status === "PARTIAL" ? `<button class="button button-secondary" data-partial-decision="continue">Lanjutkan pesanan</button><button class="button button-secondary" data-partial-decision="refund">Batalkan & minta pengembalian</button>` : ""}
         ${cancellable ? '<button class="button button-secondary" data-order-delete>Batalkan</button>' : ""}
       </div>
       <div class="order-details hidden" aria-live="polite"></div>
@@ -227,7 +247,7 @@ function renderCart() {
 document.querySelector("#catalog").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-cart]");
   if (!button) return;
-  const result = await api("/v1/products?store=MK5");
+  const result = await api(`/v1/products?store=${encodeURIComponent(document.querySelector("#customer-store").value)}`);
   const product = result.products.find((item) => item.sku === button.dataset.sku);
   if (!product) return;
   const current = cart.get(product.sku);
@@ -250,10 +270,10 @@ document.querySelector("#place-order").addEventListener("click", async () => {
     lastCustomerRequest = {
       body: {
         channel: "app",
-        storeId: "MK5",
+        storeId: document.querySelector("#customer-store").value,
         customerRef: document.querySelector("#customer-ref").value,
         lines,
-        paymentMethod: "pay_at_store"
+        paymentMethod: document.querySelector("#customer-payment").value
       },
       headers: {
         "Idempotency-Key": crypto.randomUUID(),
@@ -313,15 +333,28 @@ document.querySelectorAll(".page").forEach((page) => page.classList.toggle("acti
 document.querySelector("#customer-ref").addEventListener("change", () => {
   closeOrderEditor();
   loadCustomerOrders();
+  loadCustomerPrivacyRequests();
 });
 document.querySelector("#refresh-customer-orders").addEventListener("click", () => loadCustomerOrders());
 document.querySelector("#customer-orders").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-order-view], [data-order-edit], [data-order-delete]");
+  const button = event.target.closest("[data-order-view], [data-order-edit], [data-order-delete], [data-partial-decision]");
   if (!button) return;
   const orderCard = button.closest(".customer-order");
   const orderId = orderCard.dataset.orderId;
   try {
-    if (button.hasAttribute("data-order-view")) {
+    if (button.hasAttribute("data-partial-decision")) {
+      const decision = button.dataset.partialDecision;
+      if (decision === "refund" && !window.confirm(`Batalkan pesanan ${orderId} dan ajukan pengembalian dana demo?`)) return;
+      const result = await api(`/v1/orders/${encodeURIComponent(orderId)}/partial-decision`, {
+        method: "POST", body: { decision }
+      });
+      toast(decision === "continue"
+        ? "Pesanan dilanjutkan dan siap diproses."
+        : result.refundAmount > 0
+          ? `Pesanan dibatalkan. Pengembalian demo: ${money(result.refundAmount)}.`
+          : "Pesanan dibatalkan. Tidak ada pembayaran yang perlu dikembalikan.");
+      await loadCustomerOrders();
+    } else if (button.hasAttribute("data-order-view")) {
       const order = await api(`/v1/orders/${encodeURIComponent(orderId)}`);
       orderCard.querySelector(".order-details").innerHTML = `
         <strong>${escapeHtml(friendlyChannel(order.channel))} · ${escapeHtml(friendlyPayment(order.paymentMethod))}</strong><br>
@@ -341,6 +374,42 @@ document.querySelector("#customer-orders").addEventListener("click", async (even
     }
   } catch (error) { toast(error.message); }
 });
+
+function renderPrivacyRequests(container, requests, admin = false) {
+  container.innerHTML = requests.length ? requests.map((item) => `
+    <article class="customer-order">
+      <div class="customer-order-head"><strong>${escapeHtml(item.requestId)}</strong><span class="status-pill">${escapeHtml(item.status)}</span></div>
+      <div class="customer-order-meta">${escapeHtml(item.memberRef)} · ${escapeHtml(item.requestType)} · ${new Date(item.createdAt).toLocaleString("id-ID")}</div>
+      ${item.resolvedAt ? `<small>Diselesaikan ${new Date(item.resolvedAt).toLocaleString("id-ID")}</small>` : ""}
+      ${admin && item.status === "OPEN" ? `<div class="customer-order-actions"><button class="button button-secondary" data-privacy-resolution="COMPLETED" data-request-id="${escapeHtml(item.requestId)}">Selesaikan</button><button class="button button-secondary" data-privacy-resolution="REJECTED" data-request-id="${escapeHtml(item.requestId)}">Tolak</button></div>` : ""}
+    </article>`).join("") : '<div class="empty-state">Belum ada permintaan data.</div>';
+}
+
+async function loadCustomerPrivacyRequests() {
+  const memberRef = document.querySelector("#customer-ref").value;
+  const container = document.querySelector("#customer-privacy-requests");
+  try {
+    const result = await api(`/v1/privacy/requests?memberRef=${encodeURIComponent(memberRef)}`);
+    renderPrivacyRequests(container, result.requests);
+  } catch (error) {
+    container.innerHTML = `<div class="empty-state">${escapeHtml(error.message)}</div>`;
+  }
+}
+
+document.querySelector("#submit-privacy-request").addEventListener("click", async () => {
+  try {
+    const result = await api("/v1/privacy/requests", {
+      method: "POST",
+      body: {
+        memberRef: document.querySelector("#customer-ref").value,
+        requestType: document.querySelector("#privacy-request-type").value
+      }
+    });
+    toast(`Permintaan data ${result.requestId} diajukan.`);
+    await loadCustomerPrivacyRequests();
+  } catch (error) { toast(error.message); }
+});
+document.querySelector("#refresh-privacy-requests").addEventListener("click", loadCustomerPrivacyRequests);
 
 document.querySelector("#edit-order-lines").addEventListener("click", (event) => {
   const button = event.target.closest("[data-edit-remove]");
@@ -409,6 +478,30 @@ async function loadCsCatalog() {
 }
 
 document.querySelector("#cs-store").addEventListener("change", loadCsCatalog);
+document.querySelector("#parse-cs-message").addEventListener("click", async () => {
+  const text = document.querySelector("#cs-message").value.trim();
+  if (!text) return toast("Tempel pesan pelanggan terlebih dahulu.");
+  try {
+    const result = await api("/v1/whatsapp/suggestions", { method: "POST", body: { text } });
+    csSuggestedLines = result.suggestions;
+    document.querySelector("#cs-suggestions").innerHTML = csSuggestedLines.length
+      ? csSuggestedLines.map(({ product, qty }) => `<div class="cs-suggestion">
+          <span><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.sku)} · jumlah ${qty}</small></span>
+          <button class="button button-secondary" data-add-suggestion="${escapeHtml(product.sku)}">Tambahkan</button>
+        </div>`).join("")
+      : '<div class="empty-state">Tidak ada barang yang dikenali dari pesan tersebut.</div>';
+  } catch (error) { toast(error.message); }
+});
+document.querySelector("#cs-suggestions").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-add-suggestion]");
+  if (!button) return;
+  const suggestion = csSuggestedLines.find(({ product }) => product.sku === button.dataset.addSuggestion);
+  if (!suggestion) return;
+  const existing = csLines.find((item) => item.sku === suggestion.product.sku);
+  if (existing) existing.qty = Math.min(99, existing.qty + suggestion.qty);
+  else csLines.push({ ...suggestion.product, qty: Math.min(99, suggestion.qty) });
+  renderCsOrderLines();
+});
 document.querySelector("#add-cs-line").addEventListener("click", () => {
   const product = catalogProducts.find((item) => item.sku === document.querySelector("#cs-product").value);
   const quantity = Number(document.querySelector("#cs-quantity").value);
@@ -482,7 +575,8 @@ document.querySelector("#create-cs-order").addEventListener("click", async () =>
 
 async function loadPicker() {
   try {
-    const { orders: storeOrders } = await api("/v1/stores/MK5/orders?status=PAY_AT_STORE,PAID,PICKING,PARTIAL,READY");
+    const storeId = document.querySelector("#picker-store").value;
+    const { orders: storeOrders } = await api(`/v1/stores/${encodeURIComponent(storeId)}/orders?status=PAY_AT_STORE,PAID,PICKING,PARTIAL,READY`);
     const orders = storeOrders.filter((order) => order.status !== "READY");
     const readyOrders = storeOrders.filter((order) => order.status === "READY");
     const ordersById = new Map(orders.map((order) => [order.orderId, order]));
@@ -498,6 +592,7 @@ async function loadPicker() {
       else pickerMissingSelections.delete(orderId);
     }
     const pickerOrders = document.querySelector("#picker-orders");
+    document.querySelector("#picker-store").addEventListener("change", loadPicker);
     pickerOrders.innerHTML = orders.length ? orders.map((order) => `
       <article class="order-card" data-order-id="${escapeHtml(order.orderId)}"><div class="order-card-main"><strong>${escapeHtml(order.orderId)}</strong> <span class="status-pill">${escapeHtml(friendlyStatus(order.status))}</span>
         <small>${escapeHtml(friendlyChannel(order.channel))} · ${new Date(order.createdAt).toLocaleTimeString("id-ID")}</small>
@@ -505,7 +600,7 @@ async function loadPicker() {
           ? `${escapeHtml(line.name)} × ${line.qty}`
           : `<label><input type="checkbox" data-missing-sku="${escapeHtml(line.sku)}"> ${escapeHtml(line.name)} × ${line.qty}</label>`).join(" · ")}</div></div>
         ${order.status === "PARTIAL"
-          ? `<button class="button button-primary" data-ready="${escapeHtml(order.orderId)}">Setujui & siap</button>`
+          ? '<span class="status-pill">Menunggu keputusan pelanggan</span>'
           : `<div><button class="button button-primary" data-ready="${escapeHtml(order.orderId)}">Siap diambil</button><button class="button button-secondary" data-partial="${escapeHtml(order.orderId)}">Ada yang kosong</button></div>`}
       </article>`).join("") : '<div class="empty-state">Tidak ada pesanan menunggu picking.</div>';
     pickerOrders.querySelectorAll(".order-card[data-order-id]").forEach((card) => {
@@ -519,7 +614,9 @@ async function loadPicker() {
       <article class="order-card"><div class="order-card-main"><strong>${escapeHtml(order.orderId)}</strong> <span class="status-pill">${escapeHtml(friendlyStatus(order.status))}</span>
         <small>${escapeHtml(friendlyChannel(order.channel))} · ${new Date(order.createdAt).toLocaleTimeString("id-ID")}</small>
         <div class="order-card-items">${order.lines.map((line) => `${escapeHtml(line.name)} × ${line.qty}`).join(" · ")}</div></div>
-        <div class="picker-ready-code"><small>Kode ambil</small><strong class="pickup-code">${escapeHtml(order.pickupCode || "Belum tersedia")}</strong></div>
+        <div class="picker-ready-code"><small>Kode ambil</small><strong class="pickup-code">${escapeHtml(order.pickupCode || "Belum tersedia")}</strong>
+          ${order.pickupCode ? `<img class="pickup-qr" src="${escapeHtml(new URL(`/v1/pickups/${encodeURIComponent(order.pickupCode)}/qr`, apiBase).href)}" alt="QR kode ambil ${escapeHtml(order.pickupCode)}">` : ""}
+        </div>
       </article>`).join("") : '<div class="empty-state">Belum ada pesanan siap diambil.</div>';
   } catch (error) {
     document.querySelector("#picker-orders").innerHTML = `<div class="empty-state">${escapeHtml(error.message)} · Sistem pesanan belum bisa dihubungi.</div>`;
@@ -562,45 +659,124 @@ document.querySelector("#scan-pickup").addEventListener("click", async () => {
   try {
     const basket = await api(`/v1/pickups/${encodeURIComponent(code)}`);
     currentPosOrder = basket;
+    document.querySelector("#pos-store-label").textContent = `Toko ${basket.storeId}`;
+    document.querySelector("#pos-screen-store").textContent = `KASIR · ${basket.storeId}`;
     document.querySelector("#pos-basket").innerHTML = basket.items.map((item) => `
       <div class="pos-line"><span><strong>${escapeHtml(item.name)}</strong><br><small>${escapeHtml(item.sku)} × ${item.qty}</small></span><b>${money(item.price * item.qty)}</b></div>`).join("");
     document.querySelector("#pos-total").textContent = money(basket.total);
-    document.querySelector("#pay-order").disabled = false;
+    document.querySelector("#pos-amount-paid").value = String(basket.total);
+    updatePosPayment();
     document.querySelector("#pos-result").classList.add("hidden");
     toast("Barang pesanan sudah dimuat otomatis.");
   } catch (error) { toast(error.message); }
 });
 
+function updatePosPayment() {
+  const method = document.querySelector("#pos-payment-method").value;
+  const amountInput = document.querySelector("#pos-amount-paid");
+  if (method !== "cash" && currentPosOrder) amountInput.value = String(currentPosOrder.total);
+  amountInput.disabled = method !== "cash";
+  const paid = Number(amountInput.value);
+  const change = currentPosOrder && Number.isSafeInteger(paid) ? Math.max(0, paid - currentPosOrder.total) : 0;
+  document.querySelector("#pos-change").textContent = `Kembalian: ${money(change)}`;
+  document.querySelector("#pay-order").disabled = !currentPosOrder ||
+    (method === "cash" && (!Number.isSafeInteger(paid) || paid < currentPosOrder.total));
+}
+
+document.querySelector("#pos-payment-method").addEventListener("change", updatePosPayment);
+document.querySelector("#pos-amount-paid").addEventListener("input", updatePosPayment);
+
+function readOfflinePayments() {
+  const stored = localStorage.getItem("order-to-pos-pending-payments");
+  if (!stored) return [];
+  const value = JSON.parse(stored);
+  if (!Array.isArray(value) || value.some((entry) =>
+    !entry || typeof entry.orderId !== "string" ||
+    !["cash", "card", "qris"].includes(entry.method) ||
+    !Number.isSafeInteger(entry.amountPaid)
+  )) {
+    throw new Error("Antrean pembayaran offline di perangkat tidak valid.");
+  }
+  return value;
+}
+
+function saveOfflinePayments(payments) {
+  localStorage.setItem("order-to-pos-pending-payments", JSON.stringify(payments));
+  const queue = document.querySelector("#pos-offline-queue");
+  if (!queue) return;
+  queue.innerHTML = payments.length
+    ? `<div class="inline-message">Pembayaran tertunda di perangkat ini: ${payments.length} · ${payments.map((item) => escapeHtml(item.orderId)).join(", ")}</div>`
+    : "";
+}
+
+async function flushOfflinePayments() {
+  const queue = document.querySelector("#pos-offline-queue");
+  try {
+    const pending = readOfflinePayments();
+    for (const payment of [...pending]) {
+      try {
+        await api(`/v1/orders/${encodeURIComponent(payment.orderId)}/pay`, {
+          method: "POST",
+          body: { method: payment.method, amountPaid: payment.amountPaid }
+        });
+        const remaining = readOfflinePayments().filter((item) => item.orderId !== payment.orderId);
+        saveOfflinePayments(remaining);
+      } catch (error) {
+        if (queue) queue.innerHTML = `<div class="inline-message">Pembayaran ${escapeHtml(payment.orderId)} belum tersinkron: ${escapeHtml(error.message)}</div>`;
+        return;
+      }
+    }
+    saveOfflinePayments(readOfflinePayments());
+  } catch (error) {
+    if (queue) queue.innerHTML = `<div class="inline-message">${escapeHtml(error.message)}</div>`;
+  }
+}
+
 document.querySelector("#pay-order").addEventListener("click", async () => {
   if (!currentPosOrder) return;
+  const orderId = currentPosOrder.orderId;
+  const method = document.querySelector("#pos-payment-method").value;
+  const amountPaid = method === "cash" ? Number(document.querySelector("#pos-amount-paid").value) : currentPosOrder.total;
   try {
-    const sale = await api(`/v1/orders/${encodeURIComponent(currentPosOrder.orderId)}/pay`, { method: "POST", body: {} });
+    const sale = await api(`/v1/orders/${encodeURIComponent(orderId)}/pay`, {
+      method: "POST", body: { method, amountPaid }
+    });
     const result = document.querySelector("#pos-result");
     result.classList.remove("hidden");
-    result.innerHTML = `<strong>Struk ${escapeHtml(sale.receiptNo)}</strong><br>Penjualan selesai. Menghitung poin dan kupon…`;
+    result.innerHTML = `<strong>Struk ${escapeHtml(sale.receiptNo)}</strong><br>Pembayaran ${escapeHtml(sale.method)} · ${money(sale.amountPaid)} · kembalian ${money(sale.changeDue)}. Menghitung poin dan kupon…`;
     document.querySelector("#pay-order").disabled = true;
     if (currentPosRewardsTimer) window.clearInterval(currentPosRewardsTimer);
     let attempts = 0;
     currentPosRewardsTimer = window.setInterval(async () => {
       attempts += 1;
       try {
-        const status = await api(`/v1/orders/${encodeURIComponent(currentPosOrder.orderId)}/rewards`);
+        const status = await api(`/v1/orders/${encodeURIComponent(orderId)}/rewards`);
         if (status.status === "COMPLETED" || attempts > 20) {
           window.clearInterval(currentPosRewardsTimer);
           const rewards = status.rewards;
-          result.innerHTML = `<strong>Struk ${escapeHtml(sale.receiptNo)} · Selesai</strong><br>Total ${money(sale.total)}<br>Poin anggota: <b>${rewards?.points ?? 0}</b> · Kupon: <b>${rewards?.coupons ?? 0}</b>`;
+          result.innerHTML = `<strong>Struk ${escapeHtml(sale.receiptNo)} · Selesai</strong><br>Total ${money(sale.total)} · kembalian ${money(sale.changeDue)}<br>Poin anggota: <b>${rewards?.points ?? 0}</b> · Kupon: <b>${rewards?.coupons ?? 0}</b>`;
           toast("Pembayaran selesai.");
         }
       } catch (error) { toast(error.message); }
     }, 250);
-  } catch (error) { toast(error.message); }
+  } catch (error) {
+    if (error.status === undefined || error.status >= 500) {
+      try {
+        const pending = readOfflinePayments().filter((payment) => payment.orderId !== orderId);
+        pending.push({ orderId, method, amountPaid });
+        saveOfflinePayments(pending);
+        toast("Sambungan POS terputus. Pembayaran disimpan di antrean perangkat.");
+      } catch (storageError) { toast(storageError.message); }
+    } else toast(error.message);
+  }
 });
 
 document.querySelector("#save-toggles").addEventListener("click", async () => {
   const body = {
     inventory: document.querySelector("#toggle-inventory").checked,
     posMK5: document.querySelector("#toggle-pos").checked,
-    outboxRelay: document.querySelector("#toggle-outbox").checked
+    outboxRelay: document.querySelector("#toggle-outbox").checked,
+    shadowMode: document.querySelector("#toggle-shadow").checked
   };
   try {
     await api("/admin/toggles", { method: "POST", body });
@@ -627,6 +803,7 @@ async function loadAdmin() {
     document.querySelector("#toggle-inventory").checked = toggles.inventory;
     document.querySelector("#toggle-pos").checked = toggles["pos-MK5"];
     document.querySelector("#toggle-outbox").checked = toggles["outbox-relay"];
+    document.querySelector("#toggle-shadow").checked = toggles["shadow-mode"];
     document.querySelector("#dlq-count").textContent = String(state.dlq.length);
     document.querySelector("#dlq-list").innerHTML = state.dlq.length ? state.dlq.map((message) => `
       <div class="dlq-item"><div><strong>${escapeHtml(friendlyQueue(message.queue))}</strong><small>ID pesan: ${escapeHtml(message.eventId)} · ${Number(message.attempts)} kali gagal · ${escapeHtml(message.lastError || "Penyebab tidak diketahui")} · ${new Date(message.movedAt).toLocaleTimeString("id-ID")}</small></div>
@@ -650,11 +827,65 @@ async function loadAdmin() {
       const queueLabel = friendlyQueue(queue);
       return `<div class="queue-group"><div class="queue-row"><span>${escapeHtml(queueLabel)}</span><strong>${count}</strong><span class="breaker ${breaker === "OPEN" ? "open" : ""}">Sambungan: ${breakerName}</span></div>${retries || '<div class="queue-message queue-empty">Tidak ada pesan menunggu.</div>'}</div>`;
     }).join("");
+    const exceptions = (state.recentOrders || []).filter((order) =>
+      ["PARTIAL", "REFUND", "CANCELLED", "PENDING_STOCK"].includes(order.status)
+    );
+    document.querySelector("#order-exceptions").innerHTML = exceptions.length
+      ? exceptions.map((order) => `<article class="customer-order">
+          <div class="customer-order-head"><strong>${escapeHtml(order.orderId)}</strong><span class="status-pill">${escapeHtml(friendlyStatus(order.status))}</span></div>
+          <div class="customer-order-meta">${escapeHtml(order.storeId)} · ${escapeHtml(order.customerRef || "tanpa anggota")} · ${money(order.total)}</div>
+          <div class="customer-order-lines">${order.lines.map((line) => `${escapeHtml(line.name)} × ${line.qty}`).join(" · ")}</div>
+          ${order.unavailableLines?.length ? `<small>Barang kosong: ${order.unavailableLines.map((line) => `${escapeHtml(line.name)} × ${line.qty}`).join(" · ")}</small>` : ""}
+          <button class="button button-secondary" data-exception-trace="${escapeHtml(order.orderId)}">Lihat riwayat</button>
+        </article>`).join("")
+      : '<div class="empty-state">Tidak ada pengecualian pesanan.</div>';
+    try {
+      const { requests } = await api("/admin/privacy/requests");
+      renderPrivacyRequests(document.querySelector("#admin-privacy-requests"), requests, true);
+    } catch (error) {
+      document.querySelector("#admin-privacy-requests").innerHTML = `<div class="empty-state">${escapeHtml(error.message)}</div>`;
+    }
   } catch (error) {
     document.querySelector("#admin-refresh").textContent = "SAMBUNGAN TERPUTUS";
     document.querySelector("#metrics").innerHTML = `<div class="empty-state">${escapeHtml(error.message)}</div>`;
   }
 }
+
+async function loadSalesReport() {
+  const date = document.querySelector("#sales-report-date").value;
+  const container = document.querySelector("#sales-report");
+  if (!date) return toast("Pilih tanggal laporan.");
+  container.innerHTML = '<div class="loading">Memuat laporan…</div>';
+  try {
+    const report = await api(`/admin/reports/sales?date=${encodeURIComponent(date)}`);
+    container.innerHTML = `<div class="queue-row"><strong>${escapeHtml(report.date)}</strong><strong>${report.count} transaksi</strong><strong>${money(report.total)}</strong></div>
+      ${report.sales.length ? report.sales.map((sale) => `<div class="queue-message">
+        <strong>${escapeHtml(sale.receiptNo)} · ${money(sale.total)}</strong>
+        <small>${new Date(sale.createdAt).toLocaleTimeString("id-ID")} · ${escapeHtml(sale.paymentMethod || "metode lama")} · kembalian ${money(sale.changeDue || 0)}</small>
+      </div>`).join("") : '<div class="empty-state">Tidak ada transaksi pada tanggal tersebut.</div>'}`;
+  } catch (error) {
+    container.innerHTML = `<div class="empty-state">${escapeHtml(error.message)}</div>`;
+  }
+}
+
+document.querySelector("#load-sales-report").addEventListener("click", loadSalesReport);
+document.querySelector("#admin-privacy-requests").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-privacy-resolution]");
+  if (!button) return;
+  try {
+    await api(`/admin/privacy/requests/${encodeURIComponent(button.dataset.requestId)}/resolve`, {
+      method: "POST", body: { decision: button.dataset.privacyResolution }
+    });
+    toast("Permintaan data diperbarui.");
+    loadAdmin();
+  } catch (error) { toast(error.message); }
+});
+document.querySelector("#order-exceptions").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-exception-trace]");
+  if (!button) return;
+  document.querySelector("#trace-order-id").value = button.dataset.exceptionTrace;
+  document.querySelector("#load-trace").click();
+});
 
 document.querySelector("#dlq-list").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-replay]");
@@ -680,6 +911,7 @@ document.querySelector("#load-trace").addEventListener("click", async () => {
 if (activePage === "app") {
   loadCatalog();
   loadCustomerOrders();
+  loadCustomerPrivacyRequests();
   window.setInterval(() => loadCustomerOrders(true), 5000);
 }
 if (activePage === "cs") {
@@ -690,7 +922,15 @@ if (activePage === "picking") {
   loadPicker();
   window.setInterval(loadPicker, 1000);
 }
+if (activePage === "pos") {
+  try { saveOfflinePayments(readOfflinePayments()); }
+  catch (error) { document.querySelector("#pos-offline-queue").textContent = error.message; }
+  window.addEventListener("online", flushOfflinePayments);
+  if (navigator.onLine) flushOfflinePayments();
+}
 if (activePage === "admin") {
+  document.querySelector("#sales-report-date").value = new Date().toISOString().slice(0, 10);
+  loadSalesReport();
   loadAdmin();
   window.setInterval(loadAdmin, 1000);
 }

@@ -15,6 +15,7 @@ import { SqliteBus, type CloudEvent } from "./messaging/bus.js";
 import { PosLegacyAdapter } from "./adapters/pos-legacy/index.js";
 import { WhatsAppTranslator } from "./adapters/whatsapp/index.js";
 import { Observability } from "./observability/index.js";
+import QRCode from "qrcode";
 
 const envFile = resolve(process.cwd(), ".env");
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -220,15 +221,41 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
     const order = orders.getPickup(pickupCode);
     const items = pos.loadBasket(order.orderId);
     const updated = orders.markPickupScanned(order.orderId);
-    return { orderId: order.orderId, status: updated.status, total: order.total, items };
+    return { orderId: order.orderId, storeId: order.storeId, status: updated.status, total: order.total, items };
   });
 
   app.post("/v1/orders/:orderId/pay", async (request) => {
     const order = orders.get((request.params as { orderId: string }).orderId);
     if (!order) throw new ApiProblem(404, "order-not-found", "Pesanan tidak ditemukan.");
-    if (order.status !== "POSTED_TO_POS") throw new ApiProblem(409, "invalid-order-state", "Pesanan belum dimuat ke POS.");
-    const receiptNo = pos.createSale(order.orderId, order.total, order.customerRef, makeTraceparent(order.traceId));
-    return { receiptNo, orderId: order.orderId, total: order.total };
+    if (order.status !== "POSTED_TO_POS" && order.status !== "COMPLETED") {
+      throw new ApiProblem(409, "invalid-order-state", "Pesanan belum dimuat ke POS.");
+    }
+    const rawBody = request.body;
+    if (rawBody !== undefined && (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody))) {
+      throw new ApiProblem(422, "invalid-payment", "Rincian pembayaran harus berupa objek.");
+    }
+    const body = rawBody as { method?: string; amountPaid?: number } | undefined;
+    if (body && Object.keys(body).some((key) => !["method", "amountPaid"].includes(key))) {
+      throw new ApiProblem(422, "invalid-payment", "Rincian pembayaran tidak valid.");
+    }
+    const method = body && Object.hasOwn(body, "method") ? body.method : "cash";
+    if (typeof method !== "string" || (method !== "cash" && method !== "card" && method !== "qris")) {
+      throw new ApiProblem(422, "invalid-payment-method", "Metode pembayaran POS harus cash, card, atau qris.");
+    }
+    const amountPaid = body && Object.hasOwn(body, "amountPaid") ? body.amountPaid : order.total;
+    if (typeof amountPaid !== "number" || !Number.isSafeInteger(amountPaid) || amountPaid < order.total ||
+      (method !== "cash" && amountPaid !== order.total)) {
+      throw new ApiProblem(422, "invalid-payment-amount", "Nominal pembayaran tidak sesuai total pesanan.");
+    }
+    const receiptNo = pos.createSale(
+      order.orderId,
+      order.total,
+      order.customerRef,
+      makeTraceparent(order.traceId),
+      { method, paid: amountPaid }
+    );
+    orders.recordPayment(order.orderId);
+    return { receiptNo, orderId: order.orderId, total: order.total, method, amountPaid, changeDue: amountPaid - order.total };
   });
 
   app.get("/v1/orders/:orderId/rewards", async (request) => {
@@ -236,6 +263,62 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
     if (!order) throw new ApiProblem(404, "order-not-found", "Pesanan tidak ditemukan.");
     const rewards = order.customerRef ? loyalty.getMember(order.customerRef) : undefined;
     return { orderId: order.orderId, status: order.status, rewards: rewards ?? null };
+  });
+
+  app.post("/v1/orders/:orderId/partial-decision", async (request) => {
+    const body = request.body as { decision?: string } | undefined;
+    const decision = body?.decision;
+    if (!body || Object.keys(body).length !== 1 || (decision !== "continue" && decision !== "refund")) {
+      throw new ApiProblem(422, "invalid-partial-decision", "Pilihan harus berupa continue atau refund.");
+    }
+    return orders.resolvePartial(
+      (request.params as { orderId: string }).orderId,
+      decision
+    );
+  });
+
+  app.get("/v1/pickups/:pickupCode/qr", async (request, reply) => {
+    const { pickupCode } = request.params as { pickupCode: string };
+    orders.getPickup(pickupCode);
+    const svg = await QRCode.toString(pickupCode, {
+      type: "svg",
+      margin: 1,
+      color: { dark: "#10212c", light: "#ffffff" }
+    });
+    return reply.type("image/svg+xml; charset=utf-8").send(svg);
+  });
+
+  app.get("/v1/privacy/requests", async (request) => {
+    const memberRef = String((request.query as { memberRef?: string }).memberRef ?? "");
+    if (!memberRef) throw new ApiProblem(400, "member-reference-required", "Parameter memberRef wajib diisi.");
+    const member = omni.prepare("SELECT member_id FROM loy_members WHERE member_id = ?").get(memberRef);
+    if (!member) throw new ApiProblem(404, "member-not-found", "Anggota demo tidak ditemukan.");
+    return {
+      requests: omni.prepare(`
+        SELECT request_id AS requestId, member_id AS memberRef, request_type AS requestType,
+          status, created_at AS createdAt, resolved_at AS resolvedAt
+        FROM privacy_requests WHERE member_id = ? ORDER BY created_at DESC
+      `).all(memberRef)
+    };
+  });
+
+  app.post("/v1/privacy/requests", async (request, reply) => {
+    const body = request.body as { memberRef?: string; requestType?: string } | undefined;
+    if (!body || Object.keys(body).length !== 2 ||
+      typeof body.memberRef !== "string" || !body.memberRef.trim() ||
+      typeof body.requestType !== "string" ||
+      !["ACCESS", "CORRECT", "DELETE"].includes(body.requestType)) {
+      throw new ApiProblem(422, "invalid-privacy-request", "Jenis permintaan atau anggota tidak valid.");
+    }
+    const member = omni.prepare("SELECT member_id FROM loy_members WHERE member_id = ?").get(body.memberRef);
+    if (!member) throw new ApiProblem(404, "member-not-found", "Anggota demo tidak ditemukan.");
+    const requestId = `DSR-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const createdAt = new Date().toISOString();
+    omni.prepare(`
+      INSERT INTO privacy_requests (request_id, member_id, request_type, status, created_at)
+      VALUES (?, ?, ?, 'OPEN', ?)
+    `).run(requestId, body.memberRef, body.requestType, createdAt);
+    return reply.code(201).send({ requestId, memberRef: body.memberRef, requestType: body.requestType, status: "OPEN", createdAt });
   });
 
   const cancelOrder = (orderId: string, suppliedKey: unknown, reply: FastifyReply) => {
@@ -281,6 +364,43 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
     return { ...orders.getDashboard(), pos: pos.summary(), disclaimer };
   });
 
+  app.get("/admin/reports/sales", async (request) => {
+    const date = String((request.query as { date?: string }).date ?? new Date().toISOString().slice(0, 10));
+    const parsedDate = new Date(`${date}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsedDate.getTime()) ||
+      parsedDate.toISOString().slice(0, 10) !== date) {
+      throw new ApiProblem(422, "invalid-report-date", "Tanggal laporan harus menggunakan YYYY-MM-DD.");
+    }
+    return pos.dailySales(date);
+  });
+
+  app.get("/admin/privacy/requests", async () => ({
+    requests: omni.prepare(`
+      SELECT request_id AS requestId, member_id AS memberRef, request_type AS requestType,
+        status, created_at AS createdAt, resolved_at AS resolvedAt
+      FROM privacy_requests ORDER BY created_at DESC
+    `).all()
+  }));
+
+  app.post("/admin/privacy/requests/:requestId/resolve", async (request) => {
+    const { requestId } = request.params as { requestId: string };
+    const body = request.body as { decision?: string } | undefined;
+    if (!body || Object.keys(body).length !== 1 || typeof body.decision !== "string" ||
+      !["COMPLETED", "REJECTED"].includes(body.decision)) {
+      throw new ApiProblem(422, "invalid-privacy-resolution", "Keputusan harus COMPLETED atau REJECTED.");
+    }
+    const result = omni.prepare(`
+      UPDATE privacy_requests SET status = ?, resolved_at = ?
+      WHERE request_id = ? AND status = 'OPEN'
+    `).run(body.decision, new Date().toISOString(), requestId);
+    if (result.changes === 0) {
+      const exists = omni.prepare("SELECT status FROM privacy_requests WHERE request_id = ?").get(requestId);
+      if (!exists) throw new ApiProblem(404, "privacy-request-not-found", "Permintaan privasi tidak ditemukan.");
+      throw new ApiProblem(409, "privacy-request-closed", "Permintaan ini sudah diselesaikan.");
+    }
+    return { requestId, status: body.decision };
+  });
+
   app.get("/admin/orders/:orderId/trace", async (request) => {
     const orderId = (request.params as { orderId: string }).orderId;
     const order = orders.get(orderId);
@@ -293,14 +413,24 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
   });
 
   app.post("/admin/toggles", async (request) => {
-    const body = request.body as { inventory?: boolean; posMK5?: boolean; outboxRelay?: boolean } | undefined;
-    if (!body || Object.keys(body).length === 0) throw new ApiProblem(422, "invalid-toggles", "Minimal satu toggle harus diberikan.");
+    const body = request.body as {
+      inventory?: boolean; posMK5?: boolean; outboxRelay?: boolean; shadowMode?: boolean
+    } | undefined;
+    const toggleKeys = ["inventory", "posMK5", "outboxRelay", "shadowMode"];
+    if (!body || Object.keys(body).length === 0 ||
+      Object.keys(body).some((key) => !toggleKeys.includes(key)) ||
+      Object.values(body).some((value) => typeof value !== "boolean")) {
+      throw new ApiProblem(422, "invalid-toggles", "Toggle harus berisi satu atau lebih pilihan boolean yang dikenal.");
+    }
     if (body.inventory !== undefined) inventory.setEnabled(Boolean(body.inventory));
     if (body.posMK5 !== undefined) {
       omni.prepare("UPDATE app_toggles SET enabled = ? WHERE name = 'pos-MK5'").run(body.posMK5 ? 1 : 0);
     }
     if (body.outboxRelay !== undefined) {
       omni.prepare("UPDATE app_toggles SET enabled = ? WHERE name = 'outbox-relay'").run(body.outboxRelay ? 1 : 0);
+    }
+    if (body.shadowMode !== undefined) {
+      omni.prepare("UPDATE app_toggles SET enabled = ? WHERE name = 'shadow-mode'").run(body.shadowMode ? 1 : 0);
     }
     return { toggles: omni.prepare("SELECT name, enabled FROM app_toggles").all() };
   });

@@ -167,14 +167,37 @@ export class PosLegacyAdapter {
     }));
   }
 
-  createSale(orderId: string, total: number, customerRef: string | undefined, traceparent: string): string {
+  createSale(
+    orderId: string,
+    total: number,
+    customerRef: string | undefined,
+    traceparent: string,
+    payment: { method: "cash" | "card" | "qris"; paid: number } = { method: "cash", paid: total }
+  ): string {
+    if (!Number.isSafeInteger(payment.paid) || payment.paid < total ||
+      (payment.method !== "cash" && payment.paid !== total)) {
+      throw new Error("Invalid payment amount");
+    }
     const existing = this.pos.prepare(`
       SELECT j.NO_STRUK AS receiptNo FROM TRX_JUAL j
       JOIN TRX_JUAL_DTL d ON d.NO_STRUK = j.NO_STRUK
       JOIN TRX_HOLD h ON h.KD_BRG = d.KD_BRG AND h.KD_PESANAN = ?
       LIMIT 1
     `).get(orderId) as { receiptNo: string } | undefined;
-    if (existing) return existing.receiptNo;
+    if (existing) {
+      const savedPayment = this.pos.prepare("SELECT METODE AS method, DIBAYAR AS paid FROM TRX_PAYMENT WHERE KD_PESANAN = ?")
+        .get(orderId) as { method: string; paid: number } | undefined;
+      if (savedPayment && (savedPayment.method !== payment.method || savedPayment.paid !== payment.paid)) {
+        throw new Error("Payment details do not match the existing sale");
+      }
+      if (!savedPayment) {
+        this.pos.prepare(`
+          INSERT INTO TRX_PAYMENT (KD_PESANAN, NO_STRUK, METODE, DIBAYAR, KEMBALI, TGL)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).run(orderId, existing.receiptNo, payment.method, payment.paid, payment.paid - total, new Date().toISOString());
+      }
+      return existing.receiptNo;
+    }
 
     const holdLines = this.pos.prepare(`
       SELECT KD_BRG AS plu, QTY AS qty FROM TRX_HOLD
@@ -192,6 +215,10 @@ export class PosLegacyAdapter {
         const row = product.get(line.plu) as { HRG_JUAL: number };
         insertDetail.run(receiptNo, line.plu, line.qty, row.HRG_JUAL);
       }
+      this.pos.prepare(`
+        INSERT INTO TRX_PAYMENT (KD_PESANAN, NO_STRUK, METODE, DIBAYAR, KEMBALI, TGL)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(orderId, receiptNo, payment.method, payment.paid, payment.paid - total, new Date().toISOString());
       this.pos.prepare("UPDATE TRX_HOLD SET STATUS = 'PAID' WHERE KD_PESANAN = ? AND STATUS = 'HELD'").run(orderId);
       this.pos.exec("COMMIT");
     } catch (error) {
@@ -223,5 +250,27 @@ export class PosLegacyAdapter {
       ORDER BY h.KD_PESANAN
     `).all() as Array<Record<string, unknown>>;
     return { heldRows: heldRows.count, saleCount: saleCount.count, legacyRows };
+  }
+
+  dailySales(date: string): {
+    date: string;
+    total: number;
+    count: number;
+    sales: Array<Record<string, unknown>>;
+  } {
+    const sales = this.pos.prepare(`
+      SELECT j.NO_STRUK AS receiptNo, j.TGL AS createdAt, j.TOTAL AS total,
+        j.KD_MEMBER AS customerRef, p.METODE AS paymentMethod,
+        p.DIBAYAR AS amountPaid, p.KEMBALI AS changeDue
+      FROM TRX_JUAL j LEFT JOIN TRX_PAYMENT p ON p.NO_STRUK = j.NO_STRUK
+      WHERE substr(j.TGL, 1, 10) = ?
+      ORDER BY j.TGL DESC
+    `).all(date) as Array<Record<string, unknown>>;
+    return {
+      date,
+      count: sales.length,
+      total: sales.reduce((sum, sale) => sum + Number(sale.total), 0),
+      sales
+    };
   }
 }

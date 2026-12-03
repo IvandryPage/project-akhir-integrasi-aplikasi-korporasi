@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS ord_orders (
   customer_ref TEXT, payment_method TEXT NOT NULL, status TEXT NOT NULL,
   pickup_code TEXT UNIQUE, total INTEGER NOT NULL, created_at TEXT NOT NULL,
   trace_id TEXT NOT NULL, payment_status TEXT NOT NULL DEFAULT 'UNPAID',
-  unavailable_lines TEXT NOT NULL DEFAULT '[]'
+  unavailable_lines TEXT NOT NULL DEFAULT '[]', refund_amount INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ord_orders_customer_created
   ON ord_orders(customer_ref, created_at DESC);
@@ -76,6 +76,10 @@ CREATE TABLE IF NOT EXISTS trace_events (
 CREATE TABLE IF NOT EXISTS app_toggles (
   name TEXT PRIMARY KEY, enabled INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS privacy_requests (
+  request_id TEXT PRIMARY KEY, member_id TEXT NOT NULL, request_type TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'OPEN', created_at TEXT NOT NULL, resolved_at TEXT
+);
 `;
 
 const legacySchema = `
@@ -93,6 +97,10 @@ CREATE TABLE IF NOT EXISTS TRX_JUAL (
 );
 CREATE TABLE IF NOT EXISTS TRX_JUAL_DTL (
   NO_STRUK TEXT NOT NULL, KD_BRG TEXT NOT NULL, QTY_JUAL INTEGER NOT NULL, HRG INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS TRX_PAYMENT (
+  KD_PESANAN TEXT PRIMARY KEY, NO_STRUK TEXT NOT NULL, METODE TEXT NOT NULL,
+  DIBAYAR INTEGER NOT NULL, KEMBALI INTEGER NOT NULL, TGL TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS INBOX_EVENT (
   EVENT_ID TEXT PRIMARY KEY, DIPROSES_PADA TEXT NOT NULL
@@ -116,6 +124,9 @@ export function initializeDatabases(omniPath = ":memory:", posPath = ":memory:")
   const orderColumns = omni.prepare("PRAGMA table_info(ord_orders)").all() as Array<{ name: string }>;
   if (!orderColumns.some(({ name }) => name === "unavailable_lines")) {
     omni.exec("ALTER TABLE ord_orders ADD COLUMN unavailable_lines TEXT NOT NULL DEFAULT '[]'");
+  }
+  if (!orderColumns.some(({ name }) => name === "refund_amount")) {
+    omni.exec("ALTER TABLE ord_orders ADD COLUMN refund_amount INTEGER NOT NULL DEFAULT 0");
   }
   const dlqColumns = omni.prepare("PRAGMA table_info(bus_dlq)").all() as Array<{ name: string }>;
   if (!dlqColumns.some(({ name }) => name === "attempts")) {
@@ -165,5 +176,6 @@ function seed(omni: DatabaseSync, legacyPos: DatabaseSync): void {
   omni.prepare("INSERT OR IGNORE INTO app_toggles VALUES ('inventory', 1)").run();
   omni.prepare("INSERT OR IGNORE INTO app_toggles VALUES ('pos-MK5', 1)").run();
   omni.prepare("INSERT OR IGNORE INTO app_toggles VALUES ('outbox-relay', 1)").run();
+  omni.prepare("INSERT OR IGNORE INTO app_toggles VALUES ('shadow-mode', 0)").run();
 }
 

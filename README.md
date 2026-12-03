@@ -59,9 +59,18 @@ Buka URL aplikasi pada tabel di atas. Tiap aplikasi terbuka langsung pada halama
 | **D5** | Dua klien mengirim pesanan `SKU-700001` di MK5 hampir bersamaan; produk Tepung Terigu Demo ini disiapkan dengan stok 1. | Dari 20 request paralel: tepat 1 sukses, 19 mendapat 409 out-of-stock. |
 | **D6** | Kirim `POST /v1/orders` dengan `qty: 0` atau `storeId` tidak sah. | 422 application/problem+json; tidak ada order/outbox yang tercipta. |
 
+Jika petugas menandai barang sebagai kosong, aplikasi pelanggan menampilkan nama barang yang tidak tersedia dan total pesanan yang sudah diperbarui. Saat halaman pelanggan terbuka, pemberitahuan muncul otomatis dalam beberapa detik; pemberitahuan juga tetap terlihat di riwayat pesanan. Ini notifikasi di dalam prototype, bukan pesan WhatsApp sungguhan.
+
 ### CRUD pesanan
 
 Di halaman Pelanggan, pilih anggota untuk melihat riwayatnya. Sebelum petugas toko mulai menyiapkan, barang pesanan bisa ditambah, diubah, atau dihapus. Sistem akan memeriksa stok dan memperbarui daftar barang di kasir. Tombol **Batalkan** membatalkan pesanan tanpa menghapus riwayatnya.
+
+### Alur UI tambahan
+
+- Katalog pelanggan dapat dicari, difilter menurut kategori, dan dipesan untuk gerai MK5/MK1. Picker dapat memilih gerai yang sama. Pada PARTIAL, pelanggan dapat melanjutkan pesanan atau membatalkannya melalui alur pengembalian simulasi.
+- Halaman WhatsApp dapat mengenali nama barang dan jumlah dari teks contoh, lalu memasukkan hasilnya ke keranjang untuk diperiksa sebelum dibuat.
+- Petugas menampilkan QR untuk kode ambil. POS menerima tunai (dengan hitung kembalian), kartu, dan QRIS sebagai metode simulasi; saat jaringan terputus, permintaan pembayaran dapat mengantre di penyimpanan browser dan dicoba lagi saat tersambung.
+- Admin menyediakan laporan penjualan harian, daftar pengecualian, toggle Shadow Mode demo, serta alur permintaan akses/koreksi/penghapusan data. Permintaan privasi hanya dicatat dan ditutup di prototype; data tidak benar-benar diubah atau dihapus.
 
 ### Naskah demo video (±2,5 menit)
 
@@ -78,7 +87,7 @@ npm test
 npm run typecheck
 ```
 
-Uji integrasi D1–D6, transactional outbox saat relay mati/hidup, duplikasi event `order.created`, pemisahan antrean MK5/MK1, pembatalan Saga, dan picking PARTIAL terdapat di `tests/integration/scenarios.test.ts`. Unit mesin status, kupon/poin, backoff+jitter, dan threshold breaker berada di `tests/unit/`. Kontrak request/response/event dan contoh OpenAPI/AsyncAPI diperiksa di `tests/contract/`.
+Uji integrasi D1–D6, transactional outbox saat relay mati/hidup, duplikasi event `order.created`, pemisahan antrean MK5/MK1, pembatalan Saga, dan picking PARTIAL terdapat di `tests/integration/scenarios.test.ts`. Unit mesin status, kupon/poin, backoff+jitter, dan threshold breaker berada di `tests/unit/`. Integrasi juga menguji QR ambil, keputusan PARTIAL, pembayaran kasir, laporan harian, serta permintaan privasi. Kontrak request/response/event dan contoh OpenAPI/AsyncAPI diperiksa di `tests/contract/`.
 
 ## Perilaku 1–14 → implementasi dan bukti
 
