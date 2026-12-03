@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import type { Store, StoreConnection } from "../../db/store.js";
 
 export type ReservationResult =
   | { kind: "reserved"; reservationIds: string[] }
@@ -11,171 +11,165 @@ export class InventoryModule {
   private readonly recentFailures = new Map<string, boolean[]>();
 
   constructor(
-    private readonly db: DatabaseSync,
+    private readonly db: Store,
     private readonly timeScale: number,
     private readonly openSeconds: number,
     private readonly failureRateThreshold = 0.5
   ) {}
 
-  isEnabled(): boolean {
-    return Boolean(this.db.prepare("SELECT enabled FROM app_toggles WHERE name = 'inventory'").get()?.enabled);
+  async isEnabled(): Promise<boolean> {
+    const row = (await this.db.query<{ enabled: number }>(
+      "SELECT enabled FROM app_toggles WHERE name = 'inventory'"
+    )).rows[0];
+    return Boolean(row?.enabled);
   }
 
-  setEnabled(enabled: boolean): void {
-    this.db.prepare("UPDATE app_toggles SET enabled = ? WHERE name = 'inventory'").run(enabled ? 1 : 0);
+  async setEnabled(enabled: boolean): Promise<void> {
+    await this.db.query("UPDATE app_toggles SET enabled = ? WHERE name = 'inventory'", [enabled]);
   }
 
   breakerState(storeId: string): "CLOSED" | "OPEN" | "HALF_OPEN" {
     const breaker = this.breakers.get(storeId);
     if (!breaker) return "CLOSED";
-    if (breaker.state === "OPEN" && Date.now() >= breaker.openUntil) {
-      breaker.state = "HALF_OPEN";
-    }
+    if (breaker.state === "OPEN" && Date.now() >= breaker.openUntil) breaker.state = "HALF_OPEN";
     return breaker.state;
   }
 
-  reserve(orderId: string, storeId: string, lines: Array<{ sku: string; qty: number }>): ReservationResult {
-    const state = this.breakerState(storeId);
-    if (state === "OPEN") return { kind: "unavailable" };
-    if (!this.isEnabled()) {
-      this.recordFailure(storeId, true);
-      return { kind: "unavailable" };
-    }
-
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const reservationIds: string[] = [];
-      for (const line of lines) {
-        const result = this.db.prepare(`
-          UPDATE inv_stock
-          SET qty_reserved = qty_reserved + ?
-          WHERE store_id = ? AND sku = ? AND qty_on_hand - qty_reserved >= ?
-        `).run(line.qty, storeId, line.sku, line.qty);
-        if (result.changes !== 1) {
-          const row = this.db.prepare(`
-            SELECT qty_on_hand - qty_reserved AS available FROM inv_stock
-            WHERE store_id = ? AND sku = ?
-          `).get(storeId, line.sku) as { available: number } | undefined;
-          this.db.exec("ROLLBACK");
-          this.recordFailure(storeId, false);
-          return {
-            kind: "out-of-stock",
-            sku: line.sku,
-            available: row?.available ?? 0,
-            requested: line.qty
-          };
-        }
-        const reservationId = randomUUID();
-        reservationIds.push(reservationId);
-        this.db.prepare("INSERT INTO inv_reservations VALUES (?, ?, ?, ?, ?, 'reserved')")
-          .run(reservationId, orderId, storeId, line.sku, line.qty);
-      }
-      this.db.exec("COMMIT");
-      this.recordFailure(storeId, false);
-      return { kind: "reserved", reservationIds };
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
-  }
-
-  replaceReservationInTransaction(
+  async reserve(
     orderId: string,
     storeId: string,
     lines: Array<{ sku: string; qty: number }>
-  ): ReservationResult {
+  ): Promise<ReservationResult> {
+    return this.db.transaction((tx) => this.reserveInTransaction(tx, orderId, storeId, lines));
+  }
+
+  async reserveInTransaction(
+    tx: StoreConnection,
+    orderId: string,
+    storeId: string,
+    lines: Array<{ sku: string; qty: number }>
+  ): Promise<ReservationResult> {
     const state = this.breakerState(storeId);
     if (state === "OPEN") return { kind: "unavailable" };
-    if (!this.isEnabled()) {
+    if (!await this.isEnabled()) {
       this.recordFailure(storeId, true);
       return { kind: "unavailable" };
     }
 
-    this.releaseInTransaction(orderId);
     const reservationIds: string[] = [];
     for (const line of lines) {
-      const result = this.db.prepare(`
+      const result = await tx.query(`
         UPDATE inv_stock
         SET qty_reserved = qty_reserved + ?
         WHERE store_id = ? AND sku = ? AND qty_on_hand - qty_reserved >= ?
-      `).run(line.qty, storeId, line.sku, line.qty);
-      if (result.changes !== 1) {
-        const row = this.db.prepare(`
+      `, [line.qty, storeId, line.sku, line.qty]);
+      if (result.rowCount !== 1) {
+        const row = (await tx.query<{ available: number }>(`
           SELECT qty_on_hand - qty_reserved AS available FROM inv_stock
           WHERE store_id = ? AND sku = ?
-        `).get(storeId, line.sku) as { available: number } | undefined;
+        `, [storeId, line.sku])).rows[0];
         this.recordFailure(storeId, false);
+        await this.releaseInTransaction(tx, orderId);
         return {
           kind: "out-of-stock",
           sku: line.sku,
-          available: row?.available ?? 0,
+          available: Number(row?.available ?? 0),
           requested: line.qty
         };
       }
       const reservationId = randomUUID();
       reservationIds.push(reservationId);
-      this.db.prepare("INSERT INTO inv_reservations VALUES (?, ?, ?, ?, ?, 'reserved')")
-        .run(reservationId, orderId, storeId, line.sku, line.qty);
+      await tx.query("INSERT INTO inv_reservations VALUES (?, ?, ?, ?, ?, 'reserved')",
+        [reservationId, orderId, storeId, line.sku, line.qty]);
     }
     this.recordFailure(storeId, false);
     return { kind: "reserved", reservationIds };
   }
 
-  release(orderId: string): void {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      this.releaseInTransaction(orderId);
-      this.db.exec("COMMIT");
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
+  async replaceReservationInTransaction(
+    tx: StoreConnection,
+    orderId: string,
+    storeId: string,
+    lines: Array<{ sku: string; qty: number }>
+  ): Promise<ReservationResult> {
+    const state = this.breakerState(storeId);
+    if (state === "OPEN") return { kind: "unavailable" };
+    if (!await this.isEnabled()) {
+      this.recordFailure(storeId, true);
+      return { kind: "unavailable" };
     }
+
+    await this.releaseInTransaction(tx, orderId);
+    const reservationIds: string[] = [];
+    for (const line of lines) {
+      const result = await tx.query(`
+        UPDATE inv_stock
+        SET qty_reserved = qty_reserved + ?
+        WHERE store_id = ? AND sku = ? AND qty_on_hand - qty_reserved >= ?
+      `, [line.qty, storeId, line.sku, line.qty]);
+      if (result.rowCount !== 1) {
+        const row = (await tx.query<{ available: number }>(`
+          SELECT qty_on_hand - qty_reserved AS available FROM inv_stock
+          WHERE store_id = ? AND sku = ?
+        `, [storeId, line.sku])).rows[0];
+        this.recordFailure(storeId, false);
+        return {
+          kind: "out-of-stock",
+          sku: line.sku,
+          available: Number(row?.available ?? 0),
+          requested: line.qty
+        };
+      }
+      const reservationId = randomUUID();
+      reservationIds.push(reservationId);
+      await tx.query("INSERT INTO inv_reservations VALUES (?, ?, ?, ?, ?, 'reserved')",
+        [reservationId, orderId, storeId, line.sku, line.qty]);
+    }
+    this.recordFailure(storeId, false);
+    return { kind: "reserved", reservationIds };
   }
 
-  releaseLines(orderId: string, skus: string[]): void {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      this.releaseInTransaction(orderId, skus);
-      this.db.exec("COMMIT");
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
+  async release(orderId: string): Promise<void> {
+    await this.db.transaction((tx) => this.releaseInTransaction(tx, orderId));
   }
 
-  releaseInTransaction(orderId: string, skus?: string[]): void {
+  async releaseLines(orderId: string, skus: string[]): Promise<void> {
+    await this.db.transaction((tx) => this.releaseInTransaction(tx, orderId, skus));
+  }
+
+  async releaseInTransaction(tx: StoreConnection, orderId: string, skus?: string[]): Promise<void> {
     const skuFilter = skus && skus.length > 0 ? `AND sku IN (${skus.map(() => "?").join(",")})` : "";
-    const reservations = this.db.prepare(`
+    const reservations = (await tx.query<{ store_id: string; sku: string; qty: number }>(`
       SELECT store_id, sku, qty FROM inv_reservations
       WHERE order_id = ? AND status = 'reserved' ${skuFilter}
-    `).all(orderId, ...(skus ?? [])) as Array<{ store_id: string; sku: string; qty: number }>;
+    `, [orderId, ...(skus ?? [])])).rows;
     for (const item of reservations) {
-      this.db.prepare(`
+      await tx.query(`
         UPDATE inv_stock SET qty_reserved = qty_reserved - ?
         WHERE store_id = ? AND sku = ?
-      `).run(item.qty, item.store_id, item.sku);
+      `, [item.qty, item.store_id, item.sku]);
     }
-    this.db.prepare(`
+    await tx.query(`
       UPDATE inv_reservations SET status = 'released'
       WHERE order_id = ? AND status = 'reserved' ${skuFilter}
-    `).run(orderId, ...(skus ?? []));
+    `, [orderId, ...(skus ?? [])]);
   }
 
-  commitSaleInTransaction(orderId: string): void {
-    const reservations = this.db.prepare(`
+  async commitSaleInTransaction(tx: StoreConnection, orderId: string): Promise<void> {
+    const reservations = (await tx.query<{ store_id: string; sku: string; qty: number }>(`
       SELECT store_id, sku, qty FROM inv_reservations
       WHERE order_id = ? AND status = 'reserved'
-    `).all(orderId) as Array<{ store_id: string; sku: string; qty: number }>;
+    `, [orderId])).rows;
     for (const item of reservations) {
-      const result = this.db.prepare(`
+      const result = await tx.query(`
         UPDATE inv_stock
         SET qty_on_hand = qty_on_hand - ?, qty_reserved = qty_reserved - ?
         WHERE store_id = ? AND sku = ? AND qty_on_hand >= ? AND qty_reserved >= ?
-      `).run(item.qty, item.qty, item.store_id, item.sku, item.qty, item.qty);
-      if (result.changes !== 1) throw new Error(`Cannot finalize inventory reservation for ${orderId}`);
+      `, [item.qty, item.qty, item.store_id, item.sku, item.qty, item.qty]);
+      if (result.rowCount !== 1) throw new Error(`Cannot finalize inventory reservation for ${orderId}`);
     }
-    this.db.prepare("UPDATE inv_reservations SET status = 'consumed' WHERE order_id = ? AND status = 'reserved'")
-      .run(orderId);
+    await tx.query("UPDATE inv_reservations SET status = 'consumed' WHERE order_id = ? AND status = 'reserved'",
+      [orderId]);
   }
 
   private recordFailure(storeId: string, failed: boolean): void {

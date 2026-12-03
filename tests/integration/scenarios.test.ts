@@ -205,6 +205,12 @@ test("D4 WhatsApp translator suggests SKU lines and submits a canonical order", 
     assert.deepEqual(suggestion.json().suggestions.map((item: { product: { sku: string }; qty: number }) => [item.product.sku, item.qty]), [
       ["SKU-005546", 2], ["SKU-700001", 1]
     ]);
+    const naturalOrder = await request(runtime.app, runtime.tokens, "picker", "POST", "/v1/whatsapp/suggestions", {
+      text: "2x minyak goreng, gula sebanyak 3, 1 beras"
+    });
+    assert.deepEqual(naturalOrder.json().suggestions.map((item: { product: { sku: string }; qty: number }) => [item.product.sku, item.qty]), [
+      ["SKU-005546", 2], ["SKU-700002", 3], ["SKU-023057", 1]
+    ]);
     const created = await request(runtime.app, runtime.tokens, "customer", "POST", "/v1/orders", {
       ...demoOrder,
       channel: "whatsapp",
@@ -324,8 +330,8 @@ test("outbox relay resumes without losing events; duplicate order.created delive
     await runtime.tick();
     const outbox = runtime.omni.prepare("SELECT payload FROM outbox WHERE type = 'order.created'").get() as { payload: string };
     const event = JSON.parse(outbox.payload);
-    runtime.pos.receiveOrderCreated(event);
-    runtime.pos.receiveOrderCreated(event);
+    await runtime.pos.receiveOrderCreated(event);
+    await runtime.pos.receiveOrderCreated(event);
     const count = runtime.legacyPos.prepare("SELECT COUNT(*) AS count FROM TRX_HOLD WHERE KD_PESANAN = ?").get(created.json().orderId) as { count: number };
     assert.equal(count.count, 2);
     const inboxCount = runtime.legacyPos.prepare("SELECT COUNT(*) AS count FROM INBOX_EVENT WHERE EVENT_ID = ?").get(event.id) as { count: number };

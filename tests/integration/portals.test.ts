@@ -31,6 +31,9 @@ test("each app endpoint serves its own page without navigation or role login", a
         assert.match(response.body, /id="cs-product"/);
         assert.match(response.body, /id="add-cs-line"/);
         assert.match(response.body, /id="create-cs-order"/);
+        assert.match(response.body, /1\. Masukkan pesan pelanggan/);
+        assert.match(response.body, /Kirim pesanan ke toko/);
+        assert.doesNotMatch(response.body, /PESANAN LEWAT WHATSAPP/);
         assert.doesNotMatch(response.body, /chat-message|suggest-products/);
         assert.match(response.body, /id="parse-cs-message"/);
       }

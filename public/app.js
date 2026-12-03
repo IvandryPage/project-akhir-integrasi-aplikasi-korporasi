@@ -638,10 +638,10 @@ document.querySelector("#parse-cs-message").addEventListener("click", async () =
     csSuggestedLines = result.suggestions;
     document.querySelector("#cs-suggestions").innerHTML = csSuggestedLines.length
       ? csSuggestedLines.map(({ product, qty }) => `<div class="cs-suggestion">
-          <span><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.sku)} · jumlah ${qty}</small></span>
+          <span><strong>${escapeHtml(product.name)}</strong><small>Jumlah: ${qty}</small></span>
           <button class="button button-secondary" data-add-suggestion="${escapeHtml(product.sku)}">Tambahkan</button>
         </div>`).join("")
-      : '<div class="empty-state">Tidak ada barang yang dikenali dari pesan tersebut.</div>';
+      : '<div class="empty-state">Belum menemukan barang. Coba sebut “beras”, “gula”, “tepung”, atau “minyak goreng”, lalu tambahkan manual jika perlu.</div>';
   } catch (error) { toast(error.message); }
 });
 document.querySelector("#cs-suggestions").addEventListener("click", (event) => {
@@ -701,27 +701,29 @@ document.querySelector("#create-cs-order").addEventListener("click", async () =>
   };
   const headers = { "Idempotency-Key": crypto.randomUUID(), traceparent: createTraceparent() };
   try {
-    await api("/v1/orders", {
+    const result = await api("/v1/orders", {
       method: "POST",
       headers,
-      body,
-      onResponse: (result) => {
-        const details = {
-          method: "POST",
-          endpoint: `${apiBase}/v1/orders`,
-          headers,
-          request: body,
-          response: { status: result.status, body: result.body }
-        };
-        const box = document.querySelector("#cs-result");
-        box.classList.remove("hidden");
-        const succeeded = result.status >= 200 && result.status < 300;
-        const status = succeeded ? friendlyStatus(result.body.status || "Menunggu") : `Gagal (${result.status})`;
-        box.innerHTML = `<strong>${succeeded ? "Pesanan terkirim" : "Pesanan belum terkirim"} · ${escapeHtml(status)}</strong><br>Nomor pesanan: ${escapeHtml(result.body.orderId || "belum dibuat")}<br>${succeeded ? `Total: ${money(result.body.total || 0)}` : ""}<details><summary>Lihat data kiriman dan jawaban sistem</summary><pre>${escapeHtml(JSON.stringify(details, null, 2))}</pre></details>`;
-        if (succeeded && result.body.orderId) toast(`Pesanan ${result.body.orderId} masuk ke sistem.`);
-      }
+      body
     });
-  } catch (error) { toast(error.message); }
+    const box = document.querySelector("#cs-result");
+    const statusMessage = result.status === "PENDING_STOCK"
+      ? "Pesanan tercatat. Toko akan memeriksa ketersediaan barang."
+      : "Pesanan telah dikirim ke toko untuk disiapkan.";
+    box.classList.remove("hidden");
+    box.innerHTML = `<strong>Pesanan berhasil dikirim</strong><p>${statusMessage}</p><p>Nomor pesanan: <strong>${escapeHtml(result.orderId)}</strong><br>Total: ${money(result.total)}</p>`;
+    csLines = [];
+    csSuggestedLines = [];
+    document.querySelector("#cs-message").value = "";
+    document.querySelector("#cs-suggestions").innerHTML = '<div class="empty-state">Pesan sudah diproses. Masukkan pesan baru jika ingin membuat pesanan lain.</div>';
+    renderCsOrderLines();
+    toast("Pesanan berhasil dikirim ke toko.");
+  } catch (error) {
+    const box = document.querySelector("#cs-result");
+    box.classList.remove("hidden");
+    box.innerHTML = `<strong>Pesanan belum terkirim</strong><p>${escapeHtml(error.message)} Silakan periksa kembali sebelum mencoba lagi.</p>`;
+    toast(error.message);
+  }
   finally { button.disabled = false; }
 });
 

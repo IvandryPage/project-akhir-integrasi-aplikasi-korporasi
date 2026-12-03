@@ -137,28 +137,28 @@
         </section>
 
         <section class="page" id="page-cs">
-          <div class="page-heading"><div><p class="eyebrow">PESANAN LEWAT WHATSAPP</p><h1>Bantu buat pesanan</h1>
-            <p class="subtitle">Pilih barang dari pesan pelanggan. Pesanan masuk ke sistem yang sama dengan aplikasi.</p></div><span class="channel-pill">Sumber: WhatsApp</span></div>
+          <div class="page-heading"><div><p class="eyebrow">BANTU PESANAN</p><h1>Bantu buat pesanan</h1>
+            <p class="subtitle">Masukkan pesan pelanggan, periksa barangnya, lalu kirim ke toko.</p></div><span class="channel-pill">Pesan dari WhatsApp</span></div>
           <div class="content-grid cs-grid">
             <section class="panel form-panel">
-              <div class="panel-heading"><div><h2>Baca pesan pelanggan</h2><p>Tempel teks WhatsApp untuk mengenali barang dan jumlahnya.</p></div></div>
-              <textarea id="cs-message" rows="3" placeholder="Contoh: minyak goreng 2, terigu 1"></textarea>
-              <button id="parse-cs-message" class="button button-secondary">Baca pesan</button>
-              <div id="cs-suggestions" class="cs-suggestions"><div class="empty-state">Hasil barang yang dikenali akan tampil di sini.</div></div>
+              <div class="panel-heading"><div><h2>1. Masukkan pesan pelanggan</h2><p>Salin pesannya, atau tulis nama barang dan jumlahnya.</p></div></div>
+              <textarea id="cs-message" rows="3" placeholder="Contoh: 2 minyak goreng, gula 1, beras 2"></textarea>
+              <button id="parse-cs-message" class="button button-secondary">Cocokkan barang</button>
+              <div id="cs-suggestions" class="cs-suggestions"><div class="empty-state">Barang yang cocok akan muncul di sini. Periksa dulu sebelum ditambahkan.</div></div>
               <hr class="section-divider">
-              <div class="panel-heading"><div><h2>Isi pesanan</h2><p>Pilih barang dan jumlahnya.</p></div></div>
+              <div class="panel-heading"><div><h2>Tambah barang lain</h2><p>Gunakan pilihan ini jika ada barang yang belum cocok.</p></div></div>
               <label class="field-label" for="cs-product">Barang</label>
               <select id="cs-product"><option>Memuat barang…</option></select>
               <label class="field-label" for="cs-quantity">Jumlah</label>
-              <div class="scan-row"><input id="cs-quantity" type="number" min="1" max="99" value="1"><button id="add-cs-line" class="button button-secondary">Tambah barang</button></div>
-              <label class="field-label" for="cs-store">Toko tempat diambil</label>
-              <select id="cs-store"><option value="MK5">Toko MK5</option><option value="MK1">Toko MK1</option></select>
-              <p class="form-hint">Pesanan ini masuk ke sistem yang sama dengan pesanan dari aplikasi pelanggan.</p>
-              <button id="create-cs-order" class="button button-primary full-width">Kirim pesanan</button>
+              <div class="scan-row"><input id="cs-quantity" type="number" min="1" max="99" value="1" aria-label="Jumlah barang"><button id="add-cs-line" class="button button-secondary">Tambahkan barang</button></div>
+              <label class="field-label" for="cs-store">Toko pengambilan</label>
+              <select id="cs-store"><option value="MK5">Manna Kampus Godean (MK5)</option><option value="MK1">Manna Kampus Babarsari (MK1)</option></select>
+              <p class="form-hint">Periksa nama barang, jumlah, dan toko sebelum mengirim.</p>
+              <button id="create-cs-order" class="button button-primary full-width">Kirim pesanan ke toko</button>
             </section>
             <section class="panel form-panel">
-              <div class="panel-heading"><div><h2>Periksa pesanan</h2><p>Pastikan barang dan jumlahnya sudah benar.</p></div></div>
-              <div id="cs-order-lines" class="cs-order-lines"><div class="empty-state">Belum ada barang. Pilih barang lalu tekan “Tambah barang”.</div></div>
+              <div class="panel-heading"><div><h2>2. Periksa pesanan</h2><p>Ubah jumlah atau hapus barang yang tidak diperlukan.</p></div></div>
+              <div id="cs-order-lines" class="cs-order-lines"><div class="empty-state">Belum ada barang. Cocokkan pesan atau tambahkan barang di sebelah.</div></div>
               <div class="cart-total"><span>Jumlah barang</span><strong id="cs-order-count">0</strong></div>
               <div class="cart-total"><span>Perkiraan total</span><strong id="cs-order-total">Rp0</strong></div>
               <div id="cs-result" class="result-box hidden"></div>

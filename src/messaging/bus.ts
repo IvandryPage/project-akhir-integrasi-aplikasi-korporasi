@@ -15,10 +15,11 @@ export interface CloudEvent<T = Record<string, unknown>> {
 export type MessageHandler = (event: CloudEvent) => Promise<void>;
 
 export interface MessageBus {
-  publish(routingKey: string, event: CloudEvent): void;
-  relayOutbox(): number;
+  publish(routingKey: string, event: CloudEvent): void | Promise<void>;
+  relayOutbox(): number | Promise<number>;
   processDue(handler: MessageHandler): Promise<void>;
-  replayDlq(id: string): boolean;
+  replayDlq(id: string): boolean | Promise<boolean>;
+  close?(): Promise<void>;
 }
 
 interface QueuedMessage {

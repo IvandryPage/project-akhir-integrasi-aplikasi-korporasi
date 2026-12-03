@@ -4,10 +4,13 @@ Bukti konsep akademik yang menunjukkan pesanan dari aplikasi atau WhatsApp masuk
 
 ## Menjalankan di Windows
 
-Persyaratan: Node.js 24 dan npm. Docker tidak diperlukan.
+Persyaratan: Node.js 24, npm, dan Docker Desktop dengan Docker Compose.
 
 ```powershell
 npm install
+Copy-Item .env.example .env
+docker compose up -d
+npm run db:migrate
 npm run dev
 ```
 
@@ -22,9 +25,9 @@ Server berjalan sebagai satu API Gateway dan lima server UI pada port berbeda:
 | Kasir | `http://127.0.0.1:3004` |
 | Pantau sambungan | `http://127.0.0.1:3005` |
 
-Setiap portal punya endpoint dan port sendiri, tanpa navbar pengalih aplikasi. Buka URL portal yang diperlukan secara langsung. Semua portal memakai satu API Gateway, satu koneksi database, dan satu worker agar data serta pemrosesan event tetap konsisten. Data SQLite dibuat di `data\omni.db` dan `data\legacy_pos.db`. Untuk reset demo, hentikan server lalu hapus hanya kedua file DB tersebut.
+Setiap portal punya endpoint dan port sendiri, tanpa navbar pengalih aplikasi. Buka URL portal yang diperlukan secara langsung. Semua portal memakai satu API Gateway dan worker terintegrasi. PostgreSQL menjadi penyimpanan modul Omni; RabbitMQ menangani event. `data\legacy_pos.db` tetap SQLite untuk simulasi POS lama di belakang adaptor ACL.
 
-Runtime memakai `node:sqlite` bawaan Node 24, bukan `better-sqlite3`, sehingga tidak perlu kompilasi native. `BUS=sqlite` adalah default. `BUS=rabbit` belum disediakan; bila dipilih, server berhenti dengan pesan yang jelas.
+Migrasi PostgreSQL dijalankan otomatis saat server mulai, dan bisa dijalankan sendiri melalui `npm run db:migrate`. Sistem mencatat versi migrasi pada `platform.schema_migrations`; migrasi yang sudah diterapkan tidak dijalankan ulang. Database lama `data\omni.db` tidak otomatis disalin atau dihapus. POS tetap memakai database SQLite-nya sendiri sebagai sistem legacy demo.
 
 Konfigurasi dapat ditaruh di `.env` (mulai dari [.env.example](./.env.example)):
 
@@ -37,12 +40,27 @@ Konfigurasi dapat ditaruh di `.env` (mulai dari [.env.example](./.env.example)):
 | `PICKER_PORT` | `3003` | Halaman petugas toko |
 | `POS_PORT` | `3004` | Halaman kasir |
 | `ADMIN_PORT` | `3005` | Halaman pemantauan sambungan |
-| `DATABASE_PATH` | `./data/omni.db` | Database platform Omni |
-| `BUS` | `sqlite` | Implementasi `MessageBus` |
+| `DATABASE_URL` | koneksi lokal Compose | Koneksi penyimpanan PostgreSQL Omni |
+| `RABBITMQ_URL` | koneksi lokal Compose | Koneksi RabbitMQ untuk outbox relay dan consumer |
+| `POS_DATABASE_PATH` | `./data/legacy_pos.db` | Database SQLite simulasi POS lama |
+| `BUS` | `rabbit` | Runtime aplikasi mensyaratkan `rabbit` |
 | `RETRY_MAX` | `6` | Percobaan gagal sebelum DLQ |
 | `CB_FAILURE_RATE` | `0.5` | Ambang kegagalan breaker dari 20 hasil terakhir |
 | `CB_OPEN_SECONDS` | `30` | Durasi OPEN sebelum HALF-OPEN |
 | `TIME_SCALE` | `1` | Skala jeda retry dan durasi breaker untuk demo |
+
+### Fondasi layanan integrasi target
+
+PostgreSQL dan RabbitMQ lokal dapat dijalankan:
+
+```powershell
+docker compose up -d
+npm run db:migrate
+```
+
+Migrasi berversi membuat skema per modul (`catalog`, `inventory`, `orders`, `integration`, `loyalty`, `observability`, `privacy`, `platform`, dan `reference`) beserta data demo awal. RabbitMQ menggunakan topic exchange `omni.events`, antrean durable per gerai, antrean retry ber-TTL, dan dead-letter tersimpan di PostgreSQL agar dapat ditinjau atau di-replay. RabbitMQ Management tersedia di `http://127.0.0.1:15672` dengan kredensial demo dari `compose.yaml`.
+
+Server aplikasi memakai PostgreSQL dan RabbitMQ secara default. `SqliteStore` dan `SqliteBus` hanya dipakai oleh tes yang secara eksplisit membuat runtime dengan `databasePath: ":memory:"`. Nilai kredensial pada Compose hanya untuk demo lokal dan harus diganti sebelum lingkungan bersama.
 
 Untuk mempercepat D2 sambil memberi dashboard waktu menampilkan retry, atur `.env` menjadi `TIME_SCALE=0.2`. Nilai default tetap memakai backoff 1, 2, 4, 8, 16, 32 detik dengan jitter ±30% dan breaker OPEN 30 detik.
 
@@ -68,7 +86,7 @@ Di halaman Pelanggan, pilih anggota untuk melihat riwayatnya. Sebelum petugas to
 ### Alur UI tambahan
 
 - Katalog pelanggan dapat dicari, difilter menurut kategori, dan dipesan untuk gerai MK5/MK1. Picker dapat memilih gerai yang sama. Pada PARTIAL, pelanggan dapat melanjutkan pesanan atau membatalkannya melalui alur pengembalian simulasi.
-- Halaman WhatsApp dapat mengenali nama barang dan jumlah dari teks contoh, lalu memasukkan hasilnya ke keranjang untuk diperiksa sebelum dibuat.
+- Halaman bantuan pesanan dapat mengenali nama barang dan jumlah dari pesan sederhana (jumlah boleh ditulis sebelum atau sesudah nama barang). Hasilnya diperiksa sebelum dikirim; kode barang tidak ditampilkan.
 - Petugas menampilkan QR untuk kode ambil. POS menerima tunai (dengan hitung kembalian), kartu, dan QRIS sebagai metode simulasi; saat jaringan terputus, permintaan pembayaran dapat mengantre di penyimpanan browser dan dicoba lagi saat tersambung.
 - Admin menyediakan laporan penjualan harian, daftar pengecualian, toggle Shadow Mode demo, serta alur permintaan akses/koreksi/penghapusan data. Permintaan privasi hanya dicatat dan ditutup di prototype; data tidak benar-benar diubah atau dihapus.
 
@@ -134,7 +152,7 @@ Uji integrasi D1–D6, transactional outbox saat relay mati/hidup, duplikasi eve
 
 ## Batasan dan penyimpangan
 
-- RabbitMQ/RabbitBus tidak dibuat; `SqliteBus` adalah satu-satunya adapter aktif dan default, sesuai opsi “boleh dilewati” pada brief.
+- Runtime utama memakai `PostgresStore` dan `RabbitBus`; database POS legacy tetap SQLite sebagai batas Anti-Corruption Layer. Jalankan `npm test` untuk skenario terisolasi yang menggunakan SQLite in-memory, dan Docker Compose untuk smoke test layanan runtime.
 - D8 (consent/registrasi end-to-end) dan uji beban k6 belum dikerjakan. Prototype hanya menyimpan preferensi consent pada browser lokal; D7 (timeline trace) tersedia di dashboard.
 - SQLite, API tanpa autentikasi, data POS, dan pembayaran sepenuhnya simulasi; tidak ada koneksi ke POS, katalog, WhatsApp, atau data pribadi nyata. Semua route API dapat dipanggil tanpa login, jadi jangan bind ke jaringan publik.
 - Dashboard memakai polling satu detik, bukan SSE. CB mengikuti ambang 50% dari 20 hasil terakhir; retry pending diproses worker yang berjalan tiap 100 ms.

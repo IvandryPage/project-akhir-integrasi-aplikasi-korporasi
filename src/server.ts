@@ -6,12 +6,16 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import cors from "@fastify/cors";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import type { DatabaseSync } from "node:sqlite";
+import { Pool } from "pg";
 import { initializeDatabases } from "./db/index.js";
+import { PostgresStore, SqliteStore, type Store } from "./db/store.js";
+import { runPostgresMigrations } from "./db/postgres-migrations.js";
 import { CatalogModule } from "./modules/catalog/index.js";
 import { InventoryModule } from "./modules/inventory/index.js";
 import { OrderError, OrderHub, type OrderRequest } from "./modules/orders/index.js";
 import { LoyaltyModule } from "./modules/loyalty/index.js";
-import { SqliteBus, type CloudEvent } from "./messaging/bus.js";
+import { SqliteBus, type CloudEvent, type MessageBus } from "./messaging/bus.js";
+import { RabbitBus } from "./messaging/rabbit-bus.js";
 import { PosLegacyAdapter } from "./adapters/pos-legacy/index.js";
 import { WhatsAppTranslator } from "./adapters/whatsapp/index.js";
 import { Observability } from "./observability/index.js";
@@ -29,6 +33,23 @@ interface ApplicationOptions {
   breakerOpenSeconds?: number;
   corsOrigins?: string[];
   startWorkers?: boolean;
+  databaseUrl?: string;
+  rabbitUrl?: string;
+}
+
+interface ApplicationRuntime {
+  app: FastifyInstance;
+  tick: () => Promise<void>;
+  close: () => Promise<void>;
+  omni: Store;
+  legacyPos: DatabaseSync;
+  bus: MessageBus;
+  pos: PosLegacyAdapter;
+}
+
+interface SqliteTestRuntime extends Omit<ApplicationRuntime, "omni" | "bus"> {
+  omni: DatabaseSync;
+  bus: SqliteBus;
 }
 
 export interface ServerConfig {
@@ -43,40 +64,76 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const schema = JSON.parse(readFileSync(join(root, "contracts", "schemas", "order.v1.json"), "utf8")) as object;
 const validator = new Ajv2020({ allErrors: true, strict: false }).compile(schema);
 
-export async function createApplication(options: ApplicationOptions = {}): Promise<{
-  app: FastifyInstance;
-  tick: () => Promise<void>;
-  close: () => Promise<void>;
-  omni: DatabaseSync;
-  legacyPos: DatabaseSync;
-  bus: SqliteBus;
-  pos: PosLegacyAdapter;
-}> {
+export function createApplication(options: ApplicationOptions & { databasePath: string }): Promise<SqliteTestRuntime>;
+export function createApplication(options?: ApplicationOptions): Promise<ApplicationRuntime>;
+export async function createApplication(options: ApplicationOptions = {}): Promise<ApplicationRuntime | SqliteTestRuntime> {
+  const useSqliteTestStore = options.databasePath !== undefined;
   const databasePath = options.databasePath ?? process.env.DATABASE_PATH ?? "./data/omni.db";
   const posDatabasePath = options.posDatabasePath ?? (
-    databasePath === ":memory:" ? ":memory:" : join(dirname(resolve(databasePath)), "legacy_pos.db")
+    useSqliteTestStore && databasePath === ":memory:"
+      ? ":memory:"
+      : process.env.POS_DATABASE_PATH ?? "./data/legacy_pos.db"
   );
-  const databases = initializeDatabases(databasePath, posDatabasePath);
-  const { omni, legacyPos } = databases;
+  let sqliteOmni: DatabaseSync | undefined;
+  let legacyPos: DatabaseSync;
+  let omni: Store;
+  let bus: MessageBus;
+  let closeBus: (() => Promise<void>) | undefined;
+
+  if (useSqliteTestStore) {
+    const databases = initializeDatabases(databasePath, posDatabasePath);
+    sqliteOmni = databases.omni;
+    legacyPos = databases.legacyPos;
+    omni = new SqliteStore(sqliteOmni);
+    const sqliteBus = new SqliteBus(sqliteOmni, options.retryMax ?? Number(process.env.RETRY_MAX ?? 6),
+      options.timeScale ?? Number(process.env.TIME_SCALE ?? 1));
+    bus = sqliteBus;
+  } else {
+    const connectionString = options.databaseUrl ?? process.env.DATABASE_URL;
+    if (!connectionString) throw new Error("DATABASE_URL must be set to run PostgreSQL persistence.");
+    const pool = new Pool({ connectionString });
+    const postgresStore = new PostgresStore(pool);
+    try {
+      await runPostgresMigrations(pool);
+      const databases = initializeDatabases(":memory:", posDatabasePath);
+      databases.omni.close();
+      legacyPos = databases.legacyPos;
+      omni = postgresStore;
+      const busName = process.env.BUS ?? "rabbit";
+      if (busName !== "rabbit") {
+        throw new Error(`Production runtime requires BUS=rabbit; received ${busName}.`);
+      }
+      const rabbitUrl = options.rabbitUrl ?? process.env.RABBITMQ_URL ??
+        "amqp://omni_demo:omni_demo_only@127.0.0.1:5672";
+      const rabbitBus = await RabbitBus.connect(
+        rabbitUrl,
+        omni,
+        options.retryMax ?? Number(process.env.RETRY_MAX ?? 6),
+        options.timeScale ?? Number(process.env.TIME_SCALE ?? 1)
+      );
+      bus = rabbitBus;
+      closeBus = () => rabbitBus.close();
+    } catch (error) {
+      await postgresStore.close();
+      throw error;
+    }
+  }
+
   const timeScale = options.timeScale ?? Number(process.env.TIME_SCALE ?? 1);
   const retryMax = options.retryMax ?? Number(process.env.RETRY_MAX ?? 6);
   const breakerOpenSeconds = options.breakerOpenSeconds ?? Number(process.env.CB_OPEN_SECONDS ?? 30);
-  const busName = process.env.BUS ?? "sqlite";
-  if (busName === "rabbit") throw new Error("BUS=rabbit is optional and not implemented; use BUS=sqlite for this prototype.");
-  if (busName !== "sqlite") throw new Error(`Unsupported BUS value: ${busName}`);
-
-  const observability = new Observability(omni);
-  const catalog = new CatalogModule(omni);
+  const storeDb = omni;
+  const observability = new Observability(storeDb);
+  const catalog = new CatalogModule(storeDb);
   const inventory = new InventoryModule(
-    omni,
+    storeDb,
     timeScale,
     breakerOpenSeconds,
     Number(process.env.CB_FAILURE_RATE ?? 0.5)
   );
-  const bus = new SqliteBus(omni, retryMax, timeScale);
-  const orders = new OrderHub(omni, catalog, inventory, bus, observability);
-  const loyalty = new LoyaltyModule(omni);
-  const pos = new PosLegacyAdapter(legacyPos, omni, bus, observability);
+  const orders = new OrderHub(storeDb, catalog, inventory, observability);
+  const loyalty = new LoyaltyModule(storeDb);
+  const pos = new PosLegacyAdapter(legacyPos, storeDb, bus, observability);
   const whatsapp = new WhatsAppTranslator(catalog);
   const app = Fastify({ logger: false, bodyLimit: 64 * 1024 });
   const serverConfig = getServerConfig();
@@ -128,18 +185,18 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
 
   app.get("/v1/products", async (request) => {
     const storeId = String((request.query as { store?: string }).store ?? "MK5");
-    ensureStore(omni, storeId);
-    return { products: catalog.list(storeId), storeId };
+    await ensureStore(storeDb, storeId);
+    return { products: await catalog.list(storeId), storeId };
   });
 
   app.get("/v1/products/:sku/availability", async (request) => {
     const { sku } = request.params as { sku: string };
-    const product = catalog.get(sku);
+    const product = await catalog.get(sku);
     if (!product) throw new ApiProblem(404, "product-not-found", "Produk tidak ditemukan.");
     const query = request.query as { stores?: string };
     const stores = (query.stores ?? "MK1,MK5").split(",").map((store) => store.trim());
-    for (const store of stores) ensureStore(omni, store);
-    return { sku, stores: catalog.availability(sku, stores) };
+    for (const store of stores) await ensureStore(storeDb, store);
+    return { sku, stores: await catalog.availability(sku, stores) };
   });
 
   app.post("/v1/orders", async (request, reply) => {
@@ -153,9 +210,9 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
     if (!validator(body)) {
       throw new ApiProblem(422, "invalid-order", "Payload tidak sesuai order.v1.json.", validator.errors);
     }
-    ensureStore(omni, body.storeId);
+    await ensureStore(storeDb, body.storeId);
     const traceparent = getTraceparent(request);
-    const result = orders.create(body, key, traceparent);
+    const result = await orders.create(body, key, traceparent);
     reply.header("traceparent", traceparent);
     if (result.body.status === "PENDING_STOCK") {
       return reply.code(202).send(result.body);
@@ -167,14 +224,14 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
   app.get("/v1/orders", async (request) => {
     const customerRef = String((request.query as { customerRef?: string }).customerRef ?? "");
     if (!customerRef) throw new ApiProblem(400, "customer-reference-required", "Parameter customerRef wajib diisi.");
-    const member = omni.prepare("SELECT member_id FROM loy_members WHERE member_id = ?").get(customerRef);
+    const member = (await storeDb.query("SELECT member_id FROM loy_members WHERE member_id = ?", [customerRef])).rows[0];
     if (!member) throw new ApiProblem(404, "member-not-found", "Anggota demo tidak ditemukan.");
-    return { orders: orders.listForCustomer(customerRef) };
+    return { orders: await orders.listForCustomer(customerRef) };
   });
 
   app.patch("/v1/orders/:orderId", async (request) => {
     const orderId = (request.params as { orderId: string }).orderId;
-    const existing = orders.get(orderId);
+    const existing = await orders.get(orderId);
     if (!existing) throw new ApiProblem(404, "order-not-found", "Pesanan tidak ditemukan.");
     const body = request.body as { lines?: Array<{ sku: string; qty: number }> } | undefined;
     if (!body || Object.keys(body).length !== 1 || !Object.hasOwn(body, "lines")) {
@@ -194,17 +251,17 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
   });
 
   app.get("/v1/orders/:orderId", async (request) => {
-    const order = orders.get((request.params as { orderId: string }).orderId);
+    const order = await orders.get((request.params as { orderId: string }).orderId);
     if (!order) throw new ApiProblem(404, "order-not-found", "Pesanan tidak ditemukan.");
     return order;
   });
 
   app.get("/v1/stores/:storeId/orders", async (request) => {
     const { storeId } = request.params as { storeId: string };
-    ensureStore(omni, storeId);
-    const statuses = String((request.query as { status?: string }).status ?? "PAY_AT_STORE,PAID,PICKING,PARTIAL,READY")
-      .split(",").map((status) => status.trim());
-    return { orders: orders.listForStore(storeId, statuses) };
+    await ensureStore(storeDb, storeId);
+    const statuses = String((request.query as { status?: string }).status ??
+      "PAY_AT_STORE,PAID,PICKING,PARTIAL,READY").split(",").map((status) => status.trim());
+    return { orders: await orders.listForStore(storeId, statuses) };
   });
 
   app.post("/v1/orders/:orderId/ready", async (request) => {
@@ -218,14 +275,14 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
 
   app.get("/v1/pickups/:pickupCode", async (request) => {
     const { pickupCode } = request.params as { pickupCode: string };
-    const order = orders.getPickup(pickupCode);
+    const order = await orders.getPickup(pickupCode);
     const items = pos.loadBasket(order.orderId);
-    const updated = orders.markPickupScanned(order.orderId);
+    const updated = await orders.markPickupScanned(order.orderId);
     return { orderId: order.orderId, storeId: order.storeId, status: updated.status, total: order.total, items };
   });
 
   app.post("/v1/orders/:orderId/pay", async (request) => {
-    const order = orders.get((request.params as { orderId: string }).orderId);
+    const order = await orders.get((request.params as { orderId: string }).orderId);
     if (!order) throw new ApiProblem(404, "order-not-found", "Pesanan tidak ditemukan.");
     if (order.status !== "POSTED_TO_POS" && order.status !== "COMPLETED") {
       throw new ApiProblem(409, "invalid-order-state", "Pesanan belum dimuat ke POS.");
@@ -247,21 +304,25 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
       (method !== "cash" && amountPaid !== order.total)) {
       throw new ApiProblem(422, "invalid-payment-amount", "Nominal pembayaran tidak sesuai total pesanan.");
     }
-    const receiptNo = pos.createSale(
+    const receiptNo = await pos.createSale(
       order.orderId,
       order.total,
       order.customerRef,
       makeTraceparent(order.traceId),
-      { method, paid: amountPaid }
+      { method, paid: amountPaid },
+      order.storeId
     );
-    orders.recordPayment(order.orderId);
-    return { receiptNo, orderId: order.orderId, total: order.total, method, amountPaid, changeDue: amountPaid - order.total };
+    await orders.recordPayment(order.orderId);
+    return {
+      receiptNo, orderId: order.orderId, total: order.total, method, amountPaid,
+      changeDue: amountPaid - order.total
+    };
   });
 
   app.get("/v1/orders/:orderId/rewards", async (request) => {
-    const order = orders.get((request.params as { orderId: string }).orderId);
+    const order = await orders.get((request.params as { orderId: string }).orderId);
     if (!order) throw new ApiProblem(404, "order-not-found", "Pesanan tidak ditemukan.");
-    const rewards = order.customerRef ? loyalty.getMember(order.customerRef) : undefined;
+    const rewards = order.customerRef ? await loyalty.getMember(order.customerRef) : undefined;
     return { orderId: order.orderId, status: order.status, rewards: rewards ?? null };
   });
 
@@ -271,15 +332,12 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
     if (!body || Object.keys(body).length !== 1 || (decision !== "continue" && decision !== "refund")) {
       throw new ApiProblem(422, "invalid-partial-decision", "Pilihan harus berupa continue atau refund.");
     }
-    return orders.resolvePartial(
-      (request.params as { orderId: string }).orderId,
-      decision
-    );
+    return orders.resolvePartial((request.params as { orderId: string }).orderId, decision);
   });
 
   app.get("/v1/pickups/:pickupCode/qr", async (request, reply) => {
     const { pickupCode } = request.params as { pickupCode: string };
-    orders.getPickup(pickupCode);
+    await orders.getPickup(pickupCode);
     const svg = await QRCode.toString(pickupCode, {
       type: "svg",
       margin: 1,
@@ -291,14 +349,14 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
   app.get("/v1/privacy/requests", async (request) => {
     const memberRef = String((request.query as { memberRef?: string }).memberRef ?? "");
     if (!memberRef) throw new ApiProblem(400, "member-reference-required", "Parameter memberRef wajib diisi.");
-    const member = omni.prepare("SELECT member_id FROM loy_members WHERE member_id = ?").get(memberRef);
+    const member = (await storeDb.query("SELECT member_id FROM loy_members WHERE member_id = ?", [memberRef])).rows[0];
     if (!member) throw new ApiProblem(404, "member-not-found", "Anggota demo tidak ditemukan.");
     return {
-      requests: omni.prepare(`
-        SELECT request_id AS requestId, member_id AS memberRef, request_type AS requestType,
-          status, created_at AS createdAt, resolved_at AS resolvedAt
+      requests: (await storeDb.query(`
+        SELECT request_id AS "requestId", member_id AS "memberRef", request_type AS "requestType",
+          status, created_at AS "createdAt", resolved_at AS "resolvedAt"
         FROM privacy_requests WHERE member_id = ? ORDER BY created_at DESC
-      `).all(memberRef)
+      `, [memberRef])).rows
     };
   });
 
@@ -310,42 +368,47 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
       !["ACCESS", "CORRECT", "DELETE"].includes(body.requestType)) {
       throw new ApiProblem(422, "invalid-privacy-request", "Jenis permintaan atau anggota tidak valid.");
     }
-    const member = omni.prepare("SELECT member_id FROM loy_members WHERE member_id = ?").get(body.memberRef);
+    const member = (await storeDb.query("SELECT member_id FROM loy_members WHERE member_id = ?", [body.memberRef])).rows[0];
     if (!member) throw new ApiProblem(404, "member-not-found", "Anggota demo tidak ditemukan.");
     const requestId = `DSR-${randomUUID().slice(0, 8).toUpperCase()}`;
     const createdAt = new Date().toISOString();
-    omni.prepare(`
+    await storeDb.query(`
       INSERT INTO privacy_requests (request_id, member_id, request_type, status, created_at)
       VALUES (?, ?, ?, 'OPEN', ?)
-    `).run(requestId, body.memberRef, body.requestType, createdAt);
-    return reply.code(201).send({ requestId, memberRef: body.memberRef, requestType: body.requestType, status: "OPEN", createdAt });
+    `, [requestId, body.memberRef, body.requestType, createdAt]);
+    return reply.code(201).send({
+      requestId, memberRef: body.memberRef, requestType: body.requestType, status: "OPEN", createdAt
+    });
   });
 
-  const cancelOrder = (orderId: string, suppliedKey: unknown, reply: FastifyReply) => {
-    const key = suppliedKey;
-    if (typeof key !== "string") throw new ApiProblem(400, "idempotency-key-required", "Header Idempotency-Key wajib diisi.");
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) {
+  const cancelOrder = async (orderId: string, suppliedKey: unknown, reply: FastifyReply) => {
+    if (typeof suppliedKey !== "string") {
+      throw new ApiProblem(400, "idempotency-key-required", "Header Idempotency-Key wajib diisi.");
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(suppliedKey)) {
       throw new ApiProblem(400, "invalid-idempotency-key", "Idempotency-Key harus berupa UUID.");
     }
-    const scopedKey = `cancel:${key}`;
+    const scopedKey = `cancel:${suppliedKey}`;
     const requestHash = createHash("sha256").update(orderId).digest("hex");
-    const existing = omni.prepare(`
+    const existing = (await storeDb.query<{
+      request_hash: string; response_status: number; response_body: unknown; created_at: string
+    }>(`
       SELECT request_hash, response_status, response_body, created_at
       FROM gw_idempotency_keys WHERE key = ?
-    `).get(scopedKey) as { request_hash: string; response_status: number; response_body: string; created_at: string } | undefined;
+    `, [scopedKey])).rows[0];
     if (existing && Date.now() - Date.parse(existing.created_at) <= 24 * 60 * 60 * 1000) {
       if (existing.request_hash !== requestHash) {
         throw new ApiProblem(422, "idempotency-key-reused", "Idempotency-Key sudah digunakan dengan isi berbeda.");
       }
-      return reply.code(202).send(JSON.parse(existing.response_body));
+      return reply.code(202).send(parseJsonValue(existing.response_body));
     }
-    if (existing) omni.prepare("DELETE FROM gw_idempotency_keys WHERE key = ?").run(scopedKey);
-    const order = orders.cancel(orderId);
+    if (existing) await storeDb.query("DELETE FROM gw_idempotency_keys WHERE key = ?", [scopedKey]);
+    const order = await orders.cancel(orderId);
     const response = { orderId: order.orderId, status: order.status };
-    omni.prepare(`
+    await storeDb.query(`
       INSERT INTO gw_idempotency_keys (key, request_hash, response_status, response_body, created_at)
       VALUES (?, ?, 202, ?, ?)
-    `).run(scopedKey, requestHash, JSON.stringify(response), new Date().toISOString());
+    `, [scopedKey, requestHash, JSON.stringify(response), new Date().toISOString()]);
     return reply.code(202).send(response);
   };
 
@@ -357,12 +420,12 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
   app.post("/v1/whatsapp/suggestions", async (request) => {
     const body = request.body as { text?: string } | undefined;
     if (typeof body?.text !== "string") throw new ApiProblem(422, "invalid-message", "Isi pesan wajib berupa teks.");
-    return { suggestions: whatsapp.suggest(body.text) };
+    return { suggestions: await whatsapp.suggest(body.text) };
   });
 
-  app.get("/admin/state", async (request) => {
-    return { ...orders.getDashboard(), pos: pos.summary(), disclaimer };
-  });
+  app.get("/admin/state", async () => ({
+    ...await orders.getDashboard(), pos: pos.summary(), disclaimer
+  }));
 
   app.get("/admin/reports/sales", async (request) => {
     const date = String((request.query as { date?: string }).date ?? new Date().toISOString().slice(0, 10));
@@ -375,11 +438,11 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
   });
 
   app.get("/admin/privacy/requests", async () => ({
-    requests: omni.prepare(`
-      SELECT request_id AS requestId, member_id AS memberRef, request_type AS requestType,
-        status, created_at AS createdAt, resolved_at AS resolvedAt
+    requests: (await storeDb.query(`
+      SELECT request_id AS "requestId", member_id AS "memberRef", request_type AS "requestType",
+        status, created_at AS "createdAt", resolved_at AS "resolvedAt"
       FROM privacy_requests ORDER BY created_at DESC
-    `).all()
+    `)).rows
   }));
 
   app.post("/admin/privacy/requests/:requestId/resolve", async (request) => {
@@ -389,12 +452,12 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
       !["COMPLETED", "REJECTED"].includes(body.decision)) {
       throw new ApiProblem(422, "invalid-privacy-resolution", "Keputusan harus COMPLETED atau REJECTED.");
     }
-    const result = omni.prepare(`
+    const result = await storeDb.query(`
       UPDATE privacy_requests SET status = ?, resolved_at = ?
       WHERE request_id = ? AND status = 'OPEN'
-    `).run(body.decision, new Date().toISOString(), requestId);
-    if (result.changes === 0) {
-      const exists = omni.prepare("SELECT status FROM privacy_requests WHERE request_id = ?").get(requestId);
+    `, [body.decision, new Date().toISOString(), requestId]);
+    if (result.rowCount === 0) {
+      const exists = (await storeDb.query("SELECT status FROM privacy_requests WHERE request_id = ?", [requestId])).rows[0];
       if (!exists) throw new ApiProblem(404, "privacy-request-not-found", "Permintaan privasi tidak ditemukan.");
       throw new ApiProblem(409, "privacy-request-closed", "Permintaan ini sudah diselesaikan.");
     }
@@ -403,13 +466,13 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
 
   app.get("/admin/orders/:orderId/trace", async (request) => {
     const orderId = (request.params as { orderId: string }).orderId;
-    const order = orders.get(orderId);
+    const order = await orders.get(orderId);
     if (!order) throw new ApiProblem(404, "order-not-found", "Pesanan tidak ditemukan.");
-    const traceEvents = omni.prepare(`
-      SELECT trace_id AS traceId, order_id AS orderId, component, event, at, detail
+    const traceEvents = (await storeDb.query(`
+      SELECT trace_id AS "traceId", order_id AS "orderId", component, event, at, detail
       FROM trace_events WHERE order_id = ? ORDER BY id
-    `).all(orderId);
-    return { orderId, traceId: order.traceId, statusHistory: orders.getTimeline(orderId), traceEvents };
+    `, [orderId])).rows;
+    return { orderId, traceId: order.traceId, statusHistory: await orders.getTimeline(orderId), traceEvents };
   });
 
   app.post("/admin/toggles", async (request) => {
@@ -422,22 +485,24 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
       Object.values(body).some((value) => typeof value !== "boolean")) {
       throw new ApiProblem(422, "invalid-toggles", "Toggle harus berisi satu atau lebih pilihan boolean yang dikenal.");
     }
-    if (body.inventory !== undefined) inventory.setEnabled(Boolean(body.inventory));
+    if (body.inventory !== undefined) await inventory.setEnabled(body.inventory);
     if (body.posMK5 !== undefined) {
-      omni.prepare("UPDATE app_toggles SET enabled = ? WHERE name = 'pos-MK5'").run(body.posMK5 ? 1 : 0);
+      await storeDb.query("UPDATE app_toggles SET enabled = ? WHERE name = 'pos-MK5'", [body.posMK5]);
     }
     if (body.outboxRelay !== undefined) {
-      omni.prepare("UPDATE app_toggles SET enabled = ? WHERE name = 'outbox-relay'").run(body.outboxRelay ? 1 : 0);
+      await storeDb.query("UPDATE app_toggles SET enabled = ? WHERE name = 'outbox-relay'", [body.outboxRelay]);
     }
     if (body.shadowMode !== undefined) {
-      omni.prepare("UPDATE app_toggles SET enabled = ? WHERE name = 'shadow-mode'").run(body.shadowMode ? 1 : 0);
+      await storeDb.query("UPDATE app_toggles SET enabled = ? WHERE name = 'shadow-mode'", [body.shadowMode]);
     }
-    return { toggles: omni.prepare("SELECT name, enabled FROM app_toggles").all() };
+    return { toggles: (await storeDb.query("SELECT name, enabled FROM app_toggles")).rows };
   });
 
   app.post("/admin/dlq/:id/replay", async (request, reply) => {
     const id = (request.params as { id: string }).id;
-    if (!bus.replayDlq(id)) throw new ApiProblem(404, "dlq-message-not-found", "Pesan DLQ tidak ditemukan.");
+    if (!await bus.replayDlq(id)) {
+      throw new ApiProblem(404, "dlq-message-not-found", "Pesan DLQ tidak ditemukan.");
+    }
     return reply.code(202).send({ id, status: "REPLAY_QUEUED" });
   });
 
@@ -445,28 +510,28 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
     if (tickRunning) return;
     tickRunning = true;
     try {
-      orders.retryPendingOrders();
-      bus.relayOutbox();
+      await orders.retryPendingOrders();
+      await pos.relayOutbox();
+      await bus.relayOutbox();
       await bus.processDue(async (event: CloudEvent) => {
-        if (event.type === "order.created") {
-          pos.receiveOrderCreated(event);
+        if (event.type === "order.created" || event.type === "order.partial") {
+          await pos.receiveOrderCreated(event);
         } else if (event.type === "order.updated") {
-          pos.receiveOrderUpdated(event);
+          await pos.receiveOrderUpdated(event);
         } else if (event.type === "order.cancelled") {
-          pos.receiveOrderCancelled(event);
-        } else if (event.type === "order.partial") {
-          pos.receiveOrderCreated(event);
+          await pos.receiveOrderCancelled(event);
         } else if (event.type === "order.posted_to_pos") {
-          orders.recordPostedToPos(event);
+          await orders.recordPostedToPos(event);
         } else if (event.type === "sale.completed") {
-          orders.completeSale(event);
-          loyalty.processSale(event);
+          await orders.completeSale(event);
+          await loyalty.processSale(event);
         } else if (event.type === "stock.reserved" || event.type === "stock.released") {
-          orders.recordStockEvent(event);
+          await orders.recordStockEvent(event);
         } else if (event.type !== "order.ready") {
           throw new Error(`No message handler registered for ${event.type}`);
         }
       });
+      await pos.relayOutbox();
     } finally {
       tickRunning = false;
     }
@@ -475,8 +540,7 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
     timer = setInterval(() => {
       void tick().catch((error: unknown) => {
         console.error(JSON.stringify({
-          level: "error",
-          component: "message-worker",
+          level: "error", component: "message-worker",
           error: error instanceof Error ? error.message : String(error)
         }));
       });
@@ -484,20 +548,27 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
     timer.unref();
   }
 
-  return {
+  const runtime: ApplicationRuntime = {
     app,
     tick,
-    omni,
+    omni: storeDb,
     legacyPos,
     bus,
     pos,
     close: async () => {
       if (timer) clearInterval(timer);
       await app.close();
-      omni.close();
+      if (closeBus) await closeBus();
+      await storeDb.close();
       legacyPos.close();
     }
   };
+  if (sqliteOmni) return { ...runtime, omni: sqliteOmni, bus: bus as SqliteBus };
+  return runtime;
+}
+
+function parseJsonValue<T = unknown>(value: unknown): T {
+  return (typeof value === "string" ? JSON.parse(value) : value) as T;
 }
 
 class ApiProblem extends Error {
@@ -535,8 +606,8 @@ function enforceRateLimit(request: FastifyRequest): void {
   if (current.count > 120) throw new ApiProblem(429, "rate-limit-exceeded", "Batas permintaan terlampaui.");
 }
 
-function ensureStore(db: DatabaseSync, storeId: string): void {
-  const exists = db.prepare("SELECT store_id FROM ref_stores WHERE store_id = ?").get(storeId);
+async function ensureStore(db: Store, storeId: string): Promise<void> {
+  const exists = (await db.query("SELECT store_id FROM ref_stores WHERE store_id = ?", [storeId])).rows[0];
   if (!exists) throw new ApiProblem(404, "store-not-found", "Gerai tidak ditemukan.");
 }
 
