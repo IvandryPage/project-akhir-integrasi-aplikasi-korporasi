@@ -72,6 +72,16 @@ Di halaman Pelanggan, pilih anggota untuk melihat riwayatnya. Sebelum petugas to
 - Petugas menampilkan QR untuk kode ambil. POS menerima tunai (dengan hitung kembalian), kartu, dan QRIS sebagai metode simulasi; saat jaringan terputus, permintaan pembayaran dapat mengantre di penyimpanan browser dan dicoba lagi saat tersambung.
 - Admin menyediakan laporan penjualan harian, daftar pengecualian, toggle Shadow Mode demo, serta alur permintaan akses/koreksi/penghapusan data. Permintaan privasi hanya dicatat dan ditutup di prototype; data tidak benar-benar diubah atau dihapus.
 
+### Pemetaan Figma dan roadmap implementasi
+
+| Area referensi | Status di prototype | Iterasi berikutnya |
+|---|---|---|
+| Customer C1–C3: beranda, katalog, keranjang, checkout | Layout mobile memakai kartu produk, tab Beranda/Kategori/Pesanan/Akun, keranjang bertahap, pilihan gerai dan anggota demo. Estimasi poin/kupon mengikuti aturan loyalty demo; pembayaran tetap dilakukan di portal kasir. | Validasi konten dan urutan tahap dengan pemilik desain; dukungan alamat/pengiriman tidak ditambahkan karena alur saat ini ambil di gerai. |
+| Customer C9: preferensi privasi | Pilihan pemasaran, analitik, undian, dan lokasi tersimpan di `localStorage` browser, dengan riwayat perubahan lokal. Semua pilihan awal nonaktif. | D8 belum end-to-end: perlu API, penyimpanan, autentikasi/identitas anggota, audit terpusat, dan kebijakan retensi sebelum consent menjadi data operasional. |
+| Staff, picker, cashier | Workflow order bersama, picking parsial, kode QR/pickup, tender demo, retry pembayaran offline, serta status pesanan sudah tersedia. | Perhalus tampilan tiap peran sesuai layar referensi tanpa mengganti alur status/order yang sudah diuji. |
+| Admin A1/A3/A4/A5/A6/A7 | Laporan penjualan, exceptions, privacy requests, DLQ/trace, dan toggle bernama Shadow Mode tersedia; beberapa layar masih berupa panel pada satu dashboard. Toggle Shadow Mode saat ini hanya menyimpan konfigurasi, belum membandingkan hasil shadow dengan POS atau menyediakan rollback per gerai. | Pecah dashboard menjadi Order Hub, Shadow Mode, laporan, exceptions, dan detail produk. Implementasikan perbandingan serta rollback hanya setelah aturan sumber data dan perilaku per gerai disepakati; tampilkan metrik dari transaksi demo, bukan angka mockup. |
+| Integrasi operasional | Tidak ada koneksi nyata ke katalog, POS, WhatsApp, pembayaran, pengiriman, atau sistem consent. | Sebelum produksi: autentikasi dan otorisasi, kontrak integrasi/vendor, observability, pengelolaan rahasia, keamanan jaringan, migrasi data, serta uji beban dan pemulihan. |
+
 ### Naskah demo video (±2,5 menit)
 
 1. **20 dtk:** “Ini kendala yang kami alami: saat sistem hilir terganggu, pesanan tetap perlu tercatat dan tidak diketik ulang.”
@@ -125,7 +135,7 @@ Uji integrasi D1–D6, transactional outbox saat relay mati/hidup, duplikasi eve
 ## Batasan dan penyimpangan
 
 - RabbitMQ/RabbitBus tidak dibuat; `SqliteBus` adalah satu-satunya adapter aktif dan default, sesuai opsi “boleh dilewati” pada brief.
-- D8 (consent/registrasi) dan uji beban k6 tidak dikerjakan karena opsional. D7 (timeline trace) tersedia di dashboard.
+- D8 (consent/registrasi end-to-end) dan uji beban k6 belum dikerjakan. Prototype hanya menyimpan preferensi consent pada browser lokal; D7 (timeline trace) tersedia di dashboard.
 - SQLite, API tanpa autentikasi, data POS, dan pembayaran sepenuhnya simulasi; tidak ada koneksi ke POS, katalog, WhatsApp, atau data pribadi nyata. Semua route API dapat dipanggil tanpa login, jadi jangan bind ke jaringan publik.
 - Dashboard memakai polling satu detik, bukan SSE. CB mengikuti ambang 50% dari 20 hasil terakhir; retry pending diproses worker yang berjalan tiap 100 ms.
 - Dependency dikunci melalui `package-lock.json`; upgrade framework perlu divalidasi dengan tes sebelum diterapkan.

@@ -22,6 +22,10 @@ test("each app endpoint serves its own page without navigation or role login", a
       if (name === "customer") {
         assert.match(response.body, /id="customer-store"/);
         assert.match(response.body, /id="catalog-search"/);
+        assert.match(response.body, /role="tablist" aria-label="Navigasi pelanggan"/);
+        assert.match(response.body, /id="customer-flow" class="customer-flow hidden" role="dialog"/);
+        assert.match(response.body, /id="continue-to-checkout"/);
+        assert.match(response.body, /data-consent="marketing"/);
       }
       if (name === "cs") {
         assert.match(response.body, /id="cs-product"/);

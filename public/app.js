@@ -13,6 +13,9 @@ let currentPosRewardsTimer = null;
 let lastCustomerRequest = null;
 let customerOrderSnapshot = null;
 let customerOrderPollFailed = false;
+let customerTab = "home";
+const consentStorageKey = "order-to-pos-demo-consent";
+const consentPreferences = { marketing: false, analytics: false, sweepstakes: false, location: false };
 const pickerMissingSelections = new Map();
 const money = (value) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -125,7 +128,7 @@ async function loadCatalog() {
 document.querySelector("#catalog-search").addEventListener("input", () => renderCatalog(catalogProducts));
 document.querySelector("#catalog-category").addEventListener("change", () => renderCatalog(catalogProducts));
 document.querySelector("#customer-store").addEventListener("change", () => {
-  document.querySelector("#customer-store-label").textContent = document.querySelector("#customer-store").value;
+  updateCustomerStoreLabels();
   loadCatalog();
 });
 
@@ -239,26 +242,174 @@ function renderCart() {
   const total = entries.reduce((sum, item) => sum + item.qty * item.price, 0);
   document.querySelector("#cart-count").textContent = String(count);
   document.querySelector("#cart-total").textContent = money(total);
-  document.querySelector("#cart-items").innerHTML = entries.length ? entries.map((item) => `
+  const cartMarkup = entries.length ? entries.map((item) => `
     <div class="cart-line"><div><strong>${escapeHtml(item.name)}</strong><small>${money(item.price)} / item</small></div>
-    <div class="cart-qty"><button data-cart="remove" data-sku="${item.sku}">−</button><span>${item.qty}</span><button data-cart="add" data-sku="${item.sku}">+</button></div></div>`).join("") : '<div class="empty-state">Pilih produk untuk memulai.</div>';
+    <div class="cart-qty"><button data-cart="remove" data-sku="${escapeHtml(item.sku)}" aria-label="Kurangi ${escapeHtml(item.name)}">−</button><span>${item.qty}</span><button data-cart="add" data-sku="${escapeHtml(item.sku)}" aria-label="Tambah ${escapeHtml(item.name)}">+</button></div></div>`).join("") : '<div class="empty-state">Pilih produk untuk memulai.</div>';
+  document.querySelector("#cart-items").innerHTML = cartMarkup;
+  document.querySelector("#customer-flow-cart-items").innerHTML = entries.length ? entries.map((item) => `
+    <article class="flow-cart-line"><div class="product-art">🛒</div><div class="flow-cart-product"><strong>${escapeHtml(item.name)}</strong><small>${money(item.price)} / item</small><span>${money(item.price * item.qty)}</span></div>
+    <div class="cart-qty"><button data-cart="remove" data-sku="${escapeHtml(item.sku)}" aria-label="Kurangi ${escapeHtml(item.name)}">−</button><span>${item.qty}</span><button data-cart="add" data-sku="${escapeHtml(item.sku)}" aria-label="Tambah ${escapeHtml(item.name)}">+</button></div></article>`).join("") : '<div class="empty-state">Keranjang masih kosong. Pilih produk untuk melanjutkan.</div>';
+  document.querySelector("#mobile-cart-count").textContent = `${count} item`;
+  document.querySelector("#mobile-cart-total").textContent = money(total);
+  document.querySelector("#customer-mobile-cart").classList.toggle("has-items", count > 0);
+  document.querySelector("#flow-subtotal").textContent = money(total);
+  document.querySelector("#flow-total").textContent = money(total);
+  document.querySelector("#checkout-total").textContent = money(total);
+  document.querySelector("#flow-points").textContent = `+${Math.floor(total / 10_000)} poin`;
+  document.querySelector("#flow-coupons").textContent = `${Math.floor(total / 30_000)} kupon`;
 }
 
-document.querySelector("#catalog").addEventListener("click", async (event) => {
+async function changeCart(button) {
+  const sku = button.dataset.sku;
+  const current = cart.get(sku);
+  if (button.dataset.cart === "remove") {
+    if (!current) return;
+    if (current.qty === 1) cart.delete(sku);
+    else cart.set(sku, { ...current, qty: current.qty - 1 });
+    renderCatalog(catalogProducts);
+    return;
+  }
+  try {
+    const result = await api(`/v1/products?store=${encodeURIComponent(document.querySelector("#customer-store").value)}`);
+    const product = result.products.find((item) => item.sku === sku);
+    if (!product) return toast("Produk tidak tersedia di gerai ini.");
+    if ((current?.qty || 0) >= product.available) return toast("Jumlah melebihi stok tersedia.");
+    cart.set(sku, { ...product, qty: (current?.qty || 0) + 1 });
+    catalogProducts = result.products;
+    renderCatalog(result.products);
+  } catch (error) { toast(error.message); }
+}
+
+function updateCustomerStoreLabels() {
+  const store = document.querySelector("#customer-store");
+  const storeName = store.selectedOptions[0]?.textContent || `Gerai ${store.value}`;
+  document.querySelector("#customer-flow-store").textContent = `Gerai ${store.value}`;
+  document.querySelector("#checkout-store-name").textContent = `${storeName} · tanpa ongkir`;
+}
+
+document.querySelector("#page-app").addEventListener("click", async (event) => {
   const button = event.target.closest("[data-cart]");
   if (!button) return;
-  const result = await api(`/v1/products?store=${encodeURIComponent(document.querySelector("#customer-store").value)}`);
-  const product = result.products.find((item) => item.sku === button.dataset.sku);
-  if (!product) return;
-  const current = cart.get(product.sku);
-  if (button.dataset.cart === "add") {
-    if ((current?.qty || 0) >= product.available) return toast("Jumlah melebihi stok tersedia.");
-    cart.set(product.sku, { ...product, qty: (current?.qty || 0) + 1 });
-  } else if (current) {
-    if (current.qty === 1) cart.delete(product.sku);
-    else cart.set(product.sku, { ...current, qty: current.qty - 1 });
+  if (button.disabled) return;
+  await changeCart(button);
+});
+
+function openCustomerFlow() {
+  document.querySelector("#customer-flow").classList.remove("hidden");
+  document.body.classList.add("customer-flow-open");
+  showCustomerCheckout(false);
+  updateCustomerStoreLabels();
+}
+
+function closeCustomerFlow() {
+  document.querySelector("#customer-flow").classList.add("hidden");
+  document.body.classList.remove("customer-flow-open");
+}
+
+function showCustomerCheckout(showCheckout) {
+  document.querySelector("#customer-cart-stage").classList.toggle("hidden", showCheckout);
+  document.querySelector("#customer-checkout-stage").classList.toggle("hidden", !showCheckout);
+  document.querySelector("#customer-flow-title").textContent = showCheckout ? "Checkout" : "Keranjang";
+  document.querySelector("#customer-flow-step").textContent = showCheckout ? "2 dari 2" : "1 dari 2";
+  document.querySelector("#close-customer-flow").setAttribute("aria-label", showCheckout ? "Kembali ke keranjang" : "Tutup keranjang");
+  document.querySelector("#checkout-member-preview").textContent = document.querySelector("#customer-ref").value;
+}
+
+document.querySelectorAll("[data-open-customer-flow]").forEach((button) => button.addEventListener("click", openCustomerFlow));
+document.querySelector("#close-customer-flow").addEventListener("click", () => {
+  if (!document.querySelector("#customer-checkout-stage").classList.contains("hidden")) showCustomerCheckout(false);
+  else closeCustomerFlow();
+});
+document.querySelector("#customer-flow").addEventListener("click", (event) => {
+  if (event.target.id === "customer-flow") closeCustomerFlow();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !document.querySelector("#customer-flow").classList.contains("hidden")) closeCustomerFlow();
+});
+document.querySelector("#continue-to-checkout").addEventListener("click", () => {
+  if (!cart.size) return toast("Keranjang masih kosong.");
+  showCustomerCheckout(true);
+});
+document.querySelectorAll("[data-customer-tab]").forEach((button) => button.addEventListener("click", () => {
+  customerTab = button.dataset.customerTab;
+  renderCustomerTab();
+  if (customerTab === "categories") {
+    document.querySelector("#catalog-category").focus();
+    document.querySelector(".catalog-panel").scrollIntoView({ behavior: "smooth", block: "start" });
   }
-  renderCatalog(result.products);
+}));
+
+function renderCustomerTab() {
+  const mobile = window.matchMedia("(max-width: 760px)").matches;
+  const visibleSection = customerTab === "orders" ? "orders" : customerTab === "account" ? "account" : "browse";
+  document.querySelectorAll("[data-customer-section]").forEach((section) => {
+    section.classList.toggle("customer-section-hidden", mobile && section.dataset.customerSection !== visibleSection);
+  });
+  document.querySelector("#customer-mobile-cart").classList.toggle(
+    "customer-cart-hidden",
+    mobile && visibleSection !== "browse"
+  );
+  document.querySelectorAll("[data-customer-tab]").forEach((button) => {
+    const selected = button.dataset.customerTab === customerTab;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-selected", String(selected));
+  });
+  document.querySelector("#catalog-heading").textContent = customerTab === "categories" ? "Jelajahi kategori" : "Produk populer";
+}
+
+const consentPurposeLabels = {
+  marketing: "Promo & pemasaran",
+  analytics: "Analitik belanja",
+  sweepstakes: "Undian",
+  location: "Lokasi"
+};
+
+function renderConsentHistory(history) {
+  const container = document.querySelector("#consent-history");
+  container.innerHTML = history.length ? history.map((entry) => `
+    <div class="consent-history-row"><strong>${escapeHtml(consentPurposeLabels[entry.purpose] || entry.purpose)}</strong>
+      <span>${entry.granted ? "Diizinkan" : "Dicabut"}</span><small>${new Date(entry.at).toLocaleString("id-ID")}</small></div>`).join("") : '<div class="empty-state">Belum ada perubahan persetujuan.</div>';
+}
+
+function loadConsentPreferences() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(consentStorageKey) || "null");
+    const preferences = stored?.preferences;
+    if (preferences && Object.keys(consentPreferences).every((key) => typeof preferences[key] === "boolean")) {
+      Object.assign(consentPreferences, preferences);
+    }
+    const history = Array.isArray(stored?.history) ? stored.history : [];
+    document.querySelectorAll("[data-consent]").forEach((input) => {
+      input.checked = consentPreferences[input.dataset.consent];
+    });
+    renderConsentHistory(history);
+  } catch (error) {
+    document.querySelector("#consent-history").innerHTML = `<div class="empty-state">Preferensi tidak dapat dibaca: ${escapeHtml(error.message)}</div>`;
+    toast(`Preferensi demo tidak dapat dibaca: ${error.message}`);
+  }
+}
+
+document.querySelector(".consent-list").addEventListener("change", (event) => {
+  const input = event.target.closest("[data-consent]");
+  if (!input) return;
+  const purpose = input.dataset.consent;
+  const previous = consentPreferences[purpose];
+  const updated = { ...consentPreferences, [purpose]: input.checked };
+  try {
+    const saved = JSON.parse(localStorage.getItem(consentStorageKey) || "null");
+    const history = Array.isArray(saved?.history) ? saved.history : [];
+    const nextHistory = [{ purpose, granted: input.checked, at: new Date().toISOString() }, ...history].slice(0, 20);
+    localStorage.setItem(consentStorageKey, JSON.stringify({ preferences: updated, history: nextHistory }));
+    Object.assign(consentPreferences, updated);
+    renderConsentHistory(nextHistory);
+  } catch (error) {
+    input.checked = previous;
+    toast(`Preferensi tidak tersimpan di browser ini: ${error.message}`);
+  }
+});
+
+document.querySelector("#customer-ref").addEventListener("change", () => {
+  document.querySelector("#checkout-member-preview").textContent = document.querySelector("#customer-ref").value;
 });
 
 document.querySelector("#place-order").addEventListener("click", async () => {
@@ -283,6 +434,7 @@ document.querySelector("#place-order").addEventListener("click", async () => {
     await submitCustomerOrder(false);
     cart.clear();
     renderCart();
+    showCustomerCheckout(true);
     await loadCustomerOrders();
   } catch (error) { toast(error.message); }
   finally { button.disabled = false; }
@@ -909,6 +1061,10 @@ document.querySelector("#load-trace").addEventListener("click", async () => {
 });
 
 if (activePage === "app") {
+  updateCustomerStoreLabels();
+  renderCustomerTab();
+  loadConsentPreferences();
+  window.addEventListener("resize", renderCustomerTab);
   loadCatalog();
   loadCustomerOrders();
   loadCustomerPrivacyRequests();

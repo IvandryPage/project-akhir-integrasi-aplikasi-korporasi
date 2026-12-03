@@ -25,14 +25,16 @@
       <main class="main-content">
         <section class="page active" id="page-app">
           <div class="page-heading">
-            <div><p class="eyebrow">PELANGGAN</p><h1>Aplikasi pelanggan</h1>
-              <p class="subtitle">Pilih barang dan toko, lalu ambil pesanan di kasir.</p></div>
-            <span class="store-pill"><span>⌖</span> Ambil di <strong id="customer-store-label">MK5</strong></span>
+            <div><p class="eyebrow">PROTOTIPE KONSEP · KELOMPOK 2 IAK</p><h1 id="customer-greeting">Halo, Anggota Demo</h1>
+              <p class="subtitle">Pilih produk populer dan ambil pesanan di gerai.</p></div>
+            <div class="customer-store-picker"><label for="customer-store">Belanja dari gerai</label>
+              <select id="customer-store"><option value="MK5">Manna Kampus Godean (MK5)</option><option value="MK1">Manna Kampus Babarsari (MK1)</option></select>
+            </div>
           </div>
-          <div class="banner banner-info"><span class="banner-icon">i</span><div><strong>Belanja demo yang aman</strong><p>Produk dan anggota di layar ini adalah data contoh, bukan data pelanggan sungguhan.</p></div></div>
-          <div class="content-grid">
+          <div class="banner banner-promo" data-customer-section="browse"><span class="promo-badge">DEMO</span><div><strong>Belanja di gerai, bayar di kasir</strong><p>Poin dan kupon demo dihitung setelah transaksi selesai. Produk dan anggota adalah data contoh.</p></div></div>
+          <div class="content-grid" data-customer-section="browse">
             <section class="panel catalog-panel">
-              <div class="panel-heading"><div><h2>Daftar barang</h2><p>Harga mengikuti saat pesanan dibuat</p></div><span id="product-count" class="count-pill">Memuat...</span></div>
+              <div class="panel-heading"><div><h2 id="catalog-heading">Produk populer</h2><p>Harga dikunci saat pesanan dibuat</p></div><span id="product-count" class="count-pill">Memuat...</span></div>
               <div class="catalog-filters">
                 <input id="catalog-search" type="search" placeholder="Cari nama atau kode barang" aria-label="Cari barang">
                 <select id="catalog-category" aria-label="Filter kategori"><option value="">Semua kategori</option></select>
@@ -43,17 +45,10 @@
               <div class="panel-heading"><div><h2>Keranjang</h2><p>Bayar saat mengambil di toko</p></div><span id="cart-count" class="count-pill">0</span></div>
               <div id="cart-items" class="cart-items"><div class="empty-state">Pilih produk untuk memulai.</div></div>
               <div class="cart-total"><span>Total pesanan</span><strong id="cart-total">Rp0</strong></div>
-              <label class="field-label" for="customer-store">Toko tempat diambil</label>
-              <select id="customer-store"><option value="MK5">Toko MK5</option><option value="MK1">Toko MK1</option></select>
-              <label class="field-label" for="customer-ref">Pilih anggota demo</label>
-              <select id="customer-ref"><option value="M-000001">Anggota Demo 1 · M-000001</option><option value="M-000002">Anggota Demo 2 · M-000002</option><option value="M-000003">Anggota Demo 3 · M-000003</option></select>
-              <label class="field-label" for="customer-payment">Pembayaran</label>
-              <select id="customer-payment"><option value="pay_at_store">Bayar di toko saat mengambil</option></select>
-              <button id="place-order" class="button button-primary full-width">Buat pesanan <span>→</span></button>
-              <div id="customer-result" class="result-box hidden"></div>
+              <button class="button button-secondary full-width" data-open-customer-flow>Lihat keranjang</button>
             </aside>
           </div>
-          <section class="panel order-history">
+          <section class="panel order-history" data-customer-section="orders">
             <div class="panel-heading">
               <div><h2>Riwayat pesanan</h2><p>Lihat pesanan, ubah barang sebelum disiapkan, atau batalkan.</p></div>
               <button id="refresh-customer-orders" class="button button-secondary">Muat ulang</button>
@@ -72,7 +67,19 @@
               <button id="save-order-edit" class="button button-primary">Simpan perubahan</button>
             </div>
           </section>
-          <section class="panel privacy-panel">
+          <section class="panel privacy-panel" data-customer-section="account">
+            <div class="panel-heading"><div><h2>Persetujuan per tujuan</h2><p>Preferensi demo tersimpan hanya di browser ini.</p></div><span class="admin-lock">DEMO</span></div>
+            <div class="consent-list">
+              <label class="consent-row"><span><strong>Promo & pemasaran</strong><small>Penawaran melalui aplikasi dan WhatsApp</small></span><input type="checkbox" data-consent="marketing"><i></i></label>
+              <label class="consent-row"><span><strong>Analitik belanja</strong><small>Perbaikan layanan dengan data demo</small></span><input type="checkbox" data-consent="analytics"><i></i></label>
+              <label class="consent-row"><span><strong>Undian</strong><small>Keikutsertaan dalam undian demo</small></span><input type="checkbox" data-consent="sweepstakes"><i></i></label>
+              <label class="consent-row"><span><strong>Lokasi</strong><small>Menentukan gerai terdekat (simulasi)</small></span><input type="checkbox" data-consent="location"><i></i></label>
+            </div>
+            <p class="form-hint">Persetujuan dapat diubah kapan saja. Perubahan hanya dicatat lokal, tidak dikirim ke layanan lain.</p>
+            <div class="panel-heading"><div><h2>Riwayat persetujuan</h2><p>Perubahan terbaru pada perangkat ini.</p></div></div>
+            <div id="consent-history" class="consent-history"><div class="empty-state">Belum ada perubahan persetujuan.</div></div>
+          </section>
+          <section class="panel privacy-panel" data-customer-section="account">
             <div class="panel-heading"><div><h2>Data dan privasi</h2><p>Ajukan permintaan akses, koreksi, atau penghapusan data anggota demo.</p></div><span class="admin-lock">DEMO</span></div>
             <div class="scan-row">
               <select id="privacy-request-type" aria-label="Jenis permintaan data">
@@ -83,6 +90,50 @@
             </div>
             <div id="customer-privacy-requests" class="order-history-list"><div class="empty-state">Belum ada permintaan data.</div></div>
           </section>
+          <button id="customer-mobile-cart" class="customer-mobile-cart" data-open-customer-flow>
+            Lihat keranjang · <span id="mobile-cart-count">0 item</span> · <strong id="mobile-cart-total">Rp0</strong>
+          </button>
+          <div class="customer-tabbar" role="tablist" aria-label="Navigasi pelanggan">
+            <button type="button" class="active" role="tab" aria-selected="true" data-customer-tab="home"><span>⌂</span>Beranda</button>
+            <button type="button" role="tab" aria-selected="false" data-customer-tab="categories"><span>▦</span>Kategori</button>
+            <button type="button" role="tab" aria-selected="false" data-customer-tab="orders"><span>▤</span>Pesanan</button>
+            <button type="button" role="tab" aria-selected="false" data-customer-tab="account"><span>○</span>Akun</button>
+          </div>
+          <div id="customer-flow" class="customer-flow hidden" role="dialog" aria-modal="true" aria-labelledby="customer-flow-title">
+            <header class="customer-flow-header">
+              <button id="close-customer-flow" class="flow-back-button" type="button" aria-label="Tutup keranjang">←</button>
+              <div><strong id="customer-flow-title">Keranjang</strong><small id="customer-flow-store">Gerai MK5</small></div>
+              <span id="customer-flow-step">1 dari 2</span>
+            </header>
+            <section id="customer-cart-stage" class="customer-flow-content">
+              <div id="customer-flow-cart-items" class="customer-flow-cart-items"></div>
+              <div class="customer-benefits">
+                <div><span>Subtotal</span><strong id="flow-subtotal">Rp0</strong></div>
+                <div><span>Poin demo setelah transaksi</span><strong id="flow-points">+0 poin</strong></div>
+                <div><span>Kupon demo setelah transaksi</span><strong id="flow-coupons">0 kupon</strong></div>
+                <small>Estimasi berdasarkan aturan demo; final setelah pembayaran di kasir.</small>
+              </div>
+              <div class="customer-flow-footer">
+                <div><span>Total</span><strong id="flow-total">Rp0</strong></div>
+                <button id="continue-to-checkout" class="button button-primary full-width">Lanjut ke checkout</button>
+              </div>
+            </section>
+            <section id="customer-checkout-stage" class="customer-flow-content hidden">
+              <h2>Cara terima pesanan</h2>
+              <div class="checkout-choice selected"><span class="choice-radio"></span><span><strong>Ambil di gerai</strong><small id="checkout-store-name">Manna Kampus Godean (MK5) · tanpa ongkir</small></span></div>
+              <h2>Pembayaran</h2>
+              <div class="checkout-choice selected"><span class="choice-radio"></span><span><strong>Bayar di kasir saat ambil</strong><small>Tunai, QRIS, atau kartu disimulasikan di portal kasir.</small></span></div>
+              <div class="checkout-notice"><strong>Harga dikunci saat pesanan dibuat</strong><p>Anggota demo <span id="checkout-member-preview">M-000001</span> · poin dan kupon demo dihitung setelah transaksi.</p></div>
+              <label class="field-label" for="customer-ref">Anggota demo</label>
+              <select id="customer-ref"><option value="M-000001">Anggota Demo 1 · M-000001</option><option value="M-000002">Anggota Demo 2 · M-000002</option><option value="M-000003">Anggota Demo 3 · M-000003</option></select>
+              <input id="customer-payment" type="hidden" value="pay_at_store">
+              <div class="customer-flow-footer">
+                <div><span>Total</span><strong id="checkout-total">Rp0</strong></div>
+                <button id="place-order" class="button button-primary full-width">Buat pesanan</button>
+                <div id="customer-result" class="result-box hidden"></div>
+              </div>
+            </section>
+          </div>
         </section>
 
         <section class="page" id="page-cs">
