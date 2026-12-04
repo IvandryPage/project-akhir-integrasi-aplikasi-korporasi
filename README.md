@@ -1,18 +1,27 @@
 # Prototype Order-to-POS
 
-Prototype akademik Integrasi Aplikasi Korporasi (IAK) untuk memperagakan bagaimana pesanan dari aplikasi pelanggan dan WhatsApp dapat masuk ke alur toko yang sama, lalu muncul otomatis di kasir.
+Prototype akademik Integrasi Aplikasi Korporasi (IAK) untuk membandingkan dua sistem pesanan:
+
+1. **Sistem Lama** — aplikasi dan proses yang masih terpisah, sehingga pesanan WhatsApp dibaca staf lalu diketik ulang ke POS.
+2. **Sistem Baru Terintegrasi** — pesanan dari aplikasi atau CS masuk ke satu alur, diteruskan ke gerai, dan dimuat otomatis ke kasir.
 
 > **Penting:** ini aplikasi demo, bukan aplikasi resmi Manna Kampus/Mirota. Produk, anggota, toko, POS, dan transaksi di dalamnya adalah data simulasi. Aplikasi tidak terhubung ke sistem atau layanan eksternal.
 
 ## Tentang proyek
 
-### Masalah yang ingin diperagakan
+### Dua aplikasi demo
 
-Roadmap menggambarkan kondisi lama sebagai beberapa sistem yang berjalan sendiri-sendiri: kanal online, WhatsApp CS, POS gerai, dan sistem back-office. Sebagian alur diduga masih menggunakan file, batch, atau input manual. Ketika kanal online bermasalah, WhatsApp dapat menjadi jalur cadangan yang tetap memerlukan staf mengetik ulang pesanan.
+Awal aplikasi menyediakan halaman pilihan dua sistem:
 
-Gambaran As-Is tersebut berasal dari asumsi dan pengalaman yang dicatat di [ROADMAP.md](./ROADMAP.md); bukan hasil audit sistem internal organisasi. Bagian yang masih berupa asumsi perlu divalidasi sebelum dianggap sebagai fakta.
+- `http://127.0.0.1:3000/demo` — pilih Sistem Lama atau Sistem Baru.
+- `http://127.0.0.1:3000/demo/sistem-lama` — tunjukkan proses lama dan masalah input manual.
+- `http://127.0.0.1:3000/demo/sistem-baru` — tunjukkan alur integrasi dan tautan ke portal demonstrasi.
 
-### Arah sistem baru: decentralized but integrated
+Kedua halaman menjelaskan dua kondisi aplikasi secara terpisah. Sistem Lama adalah visualisasi perbandingan, sedangkan Sistem Baru menggunakan alur aplikasi yang benar-benar berjalan pada portal demo.
+
+Gambaran Sistem Lama berasal dari asumsi dan pengalaman operasional yang dicatat di [ROADMAP.md](./ROADMAP.md); bukan hasil audit sistem internal organisasi. Bagian yang masih berupa asumsi perlu divalidasi sebelum dianggap sebagai fakta.
+
+### Cara kerja Sistem Baru Terintegrasi
 
 Sistem baru tidak berarti mengganti seluruh aplikasi dan POS sekaligus. Kanal dan sistem gerai tetap dapat berbeda, tetapi semuanya bertukar pesanan lewat model dan kontrak integrasi yang sama:
 
@@ -34,13 +43,13 @@ Arsitektur target menggunakan **Modular Monolith + API Gateway + RabbitMQ**, buk
 | Integrasi pesan | RabbitMQ, outbox, antrean per gerai, retry, circuit breaker, DLQ dan replay |
 | POS lama | Adaptor ACL ke database SQLite lokal `data\\legacy_pos.db` |
 | Operasional toko | Picker, kode/QR ambil, kasir dan pembayaran simulasi |
-| Admin | Status antrean, DLQ, trace, laporan demo, pengecualian, aktivasi Fase 1–4 dan pemantauan portal, serta tampilan As-Is/paralel/To-Be |
+| Admin | Ringkasan pesanan, gangguan, pesan gagal, laporan demo, trace pesanan, dan perbandingan Sistem Lama dengan Sistem Baru |
 
 Runtime aplikasi memakai PostgreSQL dan RabbitMQ. Data POS demo tetap berada di SQLite terpisah. Migrasi PostgreSQL dijalankan saat server mulai; perintah migrasi manual juga tersedia.
 
 Jika file `data\\omni.db` dari percobaan lama masih ada, runtime baru tidak otomatis mengimpor atau menghapusnya. PostgreSQL adalah penyimpanan Omni saat aplikasi berjalan; `data\\legacy_pos.db` hanya menyimpan POS demo.
 
-**Yang belum diimplementasikan:** dual-run dan rekonsiliasi nyata antara sistem lama dan baru, koneksi ke POS vendor, WhatsApp Business Platform, payment gateway, marketplace, serta consent end-to-end. Fase aktif demo di Admin tersimpan bersama dan menentukan portal yang direkomendasikan untuk dibuka; indikator UP/DOWN memeriksa endpoint health masing-masing portal. Semua proses portal tetap berjalan bersamaan—pemilihan fase tidak mengubah deployment atau mengaktifkan layanan yang belum ada. Tab **Jalankan paralel** menjelaskan rencana roadmap, bukan menyalin transaksi ke sistem kedua. Toggle **Shadow mode** juga hanya menyimpan konfigurasi demo dan belum mengubah alur pesanan.
+**Yang belum diimplementasikan:** dual-run dan rekonsiliasi nyata antara sistem lama dan baru, koneksi ke POS vendor, WhatsApp Business Platform, payment gateway, marketplace, serta consent end-to-end. Sistem Lama dan Sistem Baru pada halaman demo adalah perbandingan konsep, bukan dua database atau dua deployment produksi yang berjalan bersamaan. Toggle gangguan hanya mengubah simulasi pada Sistem Baru.
 
 ## Menjalankan di Windows
 
@@ -107,6 +116,9 @@ Setiap portal memakai port dan URL sendiri; tidak ada menu untuk berpindah peran
 | Portal | URL |
 |---|---|
 | API Gateway / health | `http://127.0.0.1:3000` |
+| Pilihan dua sistem | `http://127.0.0.1:3000/demo` |
+| Sistem Lama | `http://127.0.0.1:3000/demo/sistem-lama` |
+| Sistem Baru Terintegrasi | `http://127.0.0.1:3000/demo/sistem-baru` |
 | Pelanggan | `http://127.0.0.1:3001` |
 | Bantuan pesanan WhatsApp (CS) | `http://127.0.0.1:3002` |
 | Petugas toko / picker | `http://127.0.0.1:3003` |
@@ -149,41 +161,31 @@ Total yang diharapkan: **Rp88.626**. Halaman juga menampilkan nomor pesanan dan 
 
 **Yang perlu diperhatikan:** aplikasi pelanggan dan formulir CS mengirim pesanan dengan format yang sama. Event diteruskan ke adaptor POS, dan kasir cukup mencari kode ambil untuk memuat barang.
 
-## Demonstrasi perjalanan Fase 1–4
+## Perbandingan Sistem Lama dan Sistem Baru
 
-Buka portal Admin (`http://127.0.0.1:3005`) dan pilih tombol **Fase 1**, **Fase 2**, **Fase 3**, atau **Fase 4** pada bagian **Jelajahi Fase 1 sampai Fase 4** untuk mengaktifkan fase demo secara bersama. Setiap fase menampilkan tujuan, kemampuan yang benar-benar bisa dicoba di prototype, target roadmap yang belum aktif, urutan demonstrasi, portal yang dibutuhkan, dan status UP/DOWN hasil pemeriksaan health. Tombol **Buka** tersedia untuk portal yang dibutuhkan; port mengikuti konfigurasi lokal di `.env`.
+### Sistem Lama
 
-### Fase 1 — Foundation
+Sistem Lama adalah simulasi visual. Tampilan ini menjelaskan bahwa pesanan dari WhatsApp dibaca oleh staf CS, dicocokkan dengan barang, lalu ketikan dimasukkan lagi ke POS. Risiko utamanya adalah salah input, proses lambat, status pesanan terpisah, dan jejak transaksi tidak mudah dilacak.
 
-1. Ikuti [tutorial demo utama](#tutorial-demo-utama-aplikasi-pelanggan-sampai-kasir) untuk membuat pesanan pelanggan, menyiapkannya, dan memprosesnya di kasir.
-2. Ulangi lewat portal CS untuk menunjukkan pesanan dari WhatsApp dicatat melalui formulir, bukan diketik ulang di POS.
-3. Di Admin, lihat trace pesanan dan laporan penjualan.
+Buka: `http://127.0.0.1:3000/demo/sistem-lama`
 
-Prototype menunjukkan alur order-ke-POS dan mekanisme antrean, tetapi belum menjalankan shadow-run atau rekonsiliasi terhadap POS produksi. Syarat observasi dan cutover roadmap bukan status yang diklaim sudah lulus.
+### Sistem Baru Terintegrasi
 
-### Fase 2 — Data Layer
+Sistem Baru adalah prototype yang benar-benar dapat dijalankan. Pesanan dari Pelanggan atau CS masuk melalui API Gateway dan dicatat oleh Order Hub. Pesanan diteruskan ke petugas toko, siap diambil, lalu dimuat otomatis ke kasir dari kode ambil.
 
-1. Di portal Pelanggan, buka **Akun** untuk mengubah persetujuan demo dan mengajukan permintaan data.
-2. Di Admin, matikan **Pengecekan stok**, lalu buat pesanan baru. Pesanan akan tertahan saat stok tidak dapat diproses.
-3. Aktifkan kembali **Pengecekan stok** dan amati pesanan/antrean diproses kembali.
+Buka: `http://127.0.0.1:3000/demo/sistem-baru`
 
-Persetujuan pemasaran disimpan di browser demo, bukan sistem consent lintas layanan. Data warehouse, MDM, WhatsApp Business Platform, dan store edge offline masih target roadmap.
+Tautan pada halaman Sistem Baru membuka lima area demo:
 
-### Fase 3 — Core Migration
+| Area | Yang didemonstrasikan |
+|---|---|
+| Pelanggan | Membuat pesanan dan memilih gerai |
+| CS | Mengubah pesan WhatsApp menjadi data pesanan terstruktur |
+| Petugas toko | Menyiapkan barang atau mencatat barang kosong |
+| Kasir | Memindai kode dan memuat barang otomatis |
+| Admin | Memantau status, gangguan, trace, dan laporan |
 
-1. Buat pesanan berbeda untuk gerai **MK1** dan **MK5** melalui portal Pelanggan atau CS.
-2. Siapkan dan selesaikan transaksi; setelah pembayaran, periksa poin dan kupon anggota demo.
-3. Bandingkan hasilnya di laporan penjualan Admin.
-
-Prototype mendemonstrasikan beberapa gerai dan loyalti, bukan migrasi penuh 10 gerai. Marketplace, harga/promosi terpadu, rekonsiliasi 30 hari, dan penghentian alur file lama belum tersedia.
-
-### Fase 4 — Optimization
-
-1. Di Admin, tinjau metrik pesanan, antrean, pesan gagal, dan laporan penjualan.
-2. Masukkan nomor pesanan ke **Riwayat satu pesanan** untuk melihat perjalanan antar modul.
-3. Diskusikan target optimasi roadmap yang belum tersedia: FinOps, katalog data, prakiraan permintaan ML, DR, audit, serta penonaktifan modul lama.
-
-Pergantian fase mengubah fase demo yang tersimpan dan daftar portal yang disarankan, tetapi tidak menyalakan atau mematikan proses web. Semua portal tetap bisa merespons selama server berjalan. Kemampuan yang belum tersedia ditandai agar demo tetap jujur terhadap implementasi.
+Fase 1–4 tetap menjadi rencana jangka panjang pada dokumen roadmap. Rencana tersebut bukan bagian dari pilihan sistem pada halaman awal dan tidak mengubah layanan yang sedang berjalan.
 
 ## Panduan penggunaan seluruh portal
 
@@ -239,8 +241,7 @@ Jika permintaan pembayaran gagal karena koneksi atau server, portal Kasir dapat 
 
 ### Admin / pemantauan integrasi
 
-- **Fase aktif dan portal:** pilih fase untuk menyimpan konfigurasi demo bersama. Daftar menandai portal yang dibutuhkan, membuka tautan portal terkait, dan memeriksa status UP/DOWN lewat `/health`. Semua portal tetap berjalan; fase tidak menghentikan proses web.
-- **Perjalanan Arsitektur:** bandingkan As-Is, jalankan paralel, dan To-Be. As-Is adalah hipotesis roadmap; tampilan paralel hanya penjelasan dan belum mengirim salinan transaksi ke sistem kedua.
+- **Bandingkan sistem:** tampilkan ringkasan Sistem Lama dan Sistem Baru, lalu buka salah satu aplikasi demo.
 - **Ringkasan:** total pesanan, pesan antre, pesan gagal, dan outbox yang belum terkirim. Panel diperbarui otomatis.
 - **Simulasi masalah:** matikan/nyalakan pemeriksaan stok, adaptor POS MK5, atau pengiriman pesan. Tekan **Simpan pilihan** untuk menerapkan. Pulihkan layanan setelah eksperimen. Toggle **Shadow mode** saat ini hanya menyimpan konfigurasi.
 - **Pesan yang sedang dikirim:** lihat antrean per toko, breaker, percobaan berikutnya, dan waktu retry.
@@ -301,11 +302,12 @@ Jika waktu retry berbeda, gunakan panel **Pesan yang sedang dikirim** dan **Pesa
 
 ### Urutan presentasi singkat
 
-1. Tunjukkan tab **Sistem lama** di Admin: beberapa kanal dan proses terpisah; jelaskan bahwa bagian As-Is adalah hipotesis roadmap.
-2. Tunjukkan **Jalankan paralel** dan **Sistem baru**. Tekankan bahwa strategi target mempertahankan POS lama saat pilot, memakai Order Hub dan event untuk integrasi, lalu cutover per gerai setelah rekonsiliasi.
-3. Jalankan satu pesanan pelanggan sampai muncul di Kasir. Tunjukkan bahwa item masuk otomatis dan kasir cukup memindai kode ambil.
-4. Jika waktu cukup, tunjukkan formulir CS sebagai kanal kedua atau gunakan D2 untuk memperlihatkan retry dan DLQ.
-5. Tutup dengan batasan: seluruh sistem eksternal masih simulasi; dual-run belum aktif.
+1. Buka `http://127.0.0.1:3000/demo`, lalu bandingkan **Sistem Lama** dan **Sistem Baru**.
+2. Pada Sistem Lama, jelaskan bahwa pesanan WhatsApp dibaca dan diketik ulang oleh staf; bagian ini adalah konsep/asumsi yang perlu divalidasi.
+3. Pada Sistem Baru, mulai dari portal Pelanggan, buat pesanan, lalu tunjukkan proses petugas dan kasir.
+4. Tunjukkan bahwa barang dimuat otomatis ke kasir dan kasir cukup memindai kode ambil.
+5. Jika waktu cukup, tunjukkan formulir CS atau gunakan simulasi gangguan untuk memperlihatkan retry dan DLQ.
+6. Tutup dengan batasan: Sistem Lama tidak memiliki database atau transaksi terpisah, dan Sistem Baru belum terhubung ke POS atau layanan organisasi nyata.
 
 ## Menjalankan tes
 
@@ -325,7 +327,7 @@ Suite integrasi memeriksa D1 (alur order-ke-POS), D2 (gangguan, retry, DLQ dan r
 | `src/messaging/` | Message bus, RabbitMQ, retry, dan DLQ |
 | `src/adapters/` | Adaptor POS lama dan penerjemah pesanan WhatsApp |
 | `src/db/` | Store, migrasi PostgreSQL, dan dukungan database tes |
-| `public/` | UI portal pelanggan, CS, picker, kasir, dan Admin |
+| `public/` | UI pilihan dua sistem, halaman Sistem Lama/Baru, serta portal pelanggan, CS, picker, kasir, dan Admin |
 | `contracts/` | Kontrak OpenAPI, AsyncAPI, dan JSON Schema |
 | `tests/` | Tes contract, integrasi, dan unit |
 | `data/legacy_pos.db` | Database SQLite untuk simulasi POS lama |

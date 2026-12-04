@@ -189,13 +189,12 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
     reply.type("text/html; charset=utf-8").send(readFileSync(join(root, "public", "sistem-lama.html")))
   );
   app.get("/demo/sistem-baru", async (_request, reply) => {
-    const config = getServerConfig();
     const html = readFileSync(join(root, "public", "sistem-baru.html"), "utf8")
-      .replaceAll("__CUSTOMER_URL__", `http://${config.host}:${config.portalPorts.customer}`)
-      .replaceAll("__CS_URL__", `http://${config.host}:${config.portalPorts.cs}`)
-      .replaceAll("__PICKER_URL__", `http://${config.host}:${config.portalPorts.picker}`)
-      .replaceAll("__POS_URL__", `http://${config.host}:${config.portalPorts.pos}`)
-      .replaceAll("__ADMIN_URL__", `http://${config.host}:${config.portalPorts.admin}`);
+      .replaceAll("__CUSTOMER_URL__", `http://${serverConfig.host}:${serverConfig.portalPorts.customer}`)
+      .replaceAll("__CS_URL__", `http://${serverConfig.host}:${serverConfig.portalPorts.cs}`)
+      .replaceAll("__PICKER_URL__", `http://${serverConfig.host}:${serverConfig.portalPorts.picker}`)
+      .replaceAll("__POS_URL__", `http://${serverConfig.host}:${serverConfig.portalPorts.pos}`)
+      .replaceAll("__ADMIN_URL__", `http://${serverConfig.host}:${serverConfig.portalPorts.admin}`);
     return reply.type("text/html; charset=utf-8").send(html);
   });
 
