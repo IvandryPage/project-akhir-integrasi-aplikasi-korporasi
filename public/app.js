@@ -266,6 +266,20 @@ document.querySelectorAll("[data-roadmap-phase]").forEach((button) => {
 });
 if (activePage === "admin") renderRoadmapPhase(1);
 
+document.querySelectorAll("[data-admin-tab]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const tabName = button.dataset.adminTab;
+    document.querySelectorAll("[data-admin-tab]").forEach((tab) => {
+      const active = tab.dataset.adminTab === tabName;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", String(active));
+    });
+    document.querySelectorAll("[data-admin-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.adminPanel !== tabName;
+    });
+  });
+});
+
 async function refreshPortalHealth() {
   await Promise.all(Object.entries(demoPortalUrls).map(async ([name, url]) => {
     const controller = new AbortController();

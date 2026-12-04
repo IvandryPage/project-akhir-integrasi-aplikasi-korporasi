@@ -213,7 +213,13 @@
         <section class="page" id="page-admin">
           <div class="page-heading"><div><p class="eyebrow">PENGELOLA SISTEM</p><h1>Pantau sambungan aplikasi</h1>
             <p class="subtitle">Lihat pesanan, masalah sambungan, dan pesan yang perlu dikirim ulang.</p></div><span id="admin-refresh" class="live-pill"><i></i> MEMUAT</span></div>
-          <section class="panel roadmap-demo-panel" aria-labelledby="roadmap-demo-title">
+          <div class="admin-tabs" role="tablist" aria-label="Bagian Admin">
+            <button type="button" class="active" data-admin-tab="summary" aria-selected="true">Ringkasan</button>
+            <button type="button" data-admin-tab="operations" aria-selected="false">Gangguan</button>
+            <button type="button" data-admin-tab="reports" aria-selected="false">Laporan</button>
+            <button type="button" data-admin-tab="roadmap" aria-selected="false">Roadmap</button>
+          </div>
+          <section class="panel roadmap-demo-panel" data-admin-panel="roadmap" aria-labelledby="roadmap-demo-title" hidden>
             <div class="panel-heading"><div><p class="eyebrow">DEMO PERJALANAN SISTEM</p><h2 id="roadmap-demo-title">Jelajahi Fase 1 sampai Fase 4</h2>
               <p>Pilih fase aktif demo untuk melihat alur dan portal yang perlu dibuka.</p></div><span id="active-phase-badge" class="admin-lock">FASE 1</span></div>
             <p class="roadmap-demo-note">Fase aktif tersimpan bersama dan terlihat oleh semua sesi Admin. Status UP/DOWN memeriksa endpoint portal; pergantian fase tidak menyalakan atau mematikan proses web. Fitur yang belum tersedia tetap ditandai sebagai target roadmap.</p>
@@ -229,7 +235,7 @@
               <div id="phase-portal-status" class="phase-portal-grid" aria-live="polite"></div>
             </section>
           </section>
-          <section class="panel architecture-panel" aria-labelledby="architecture-title">
+          <section class="panel architecture-panel" data-admin-panel="roadmap" aria-labelledby="architecture-title" hidden>
             <div class="panel-heading"><div><p class="eyebrow">PERJALANAN ARSITEKTUR</p><h2 id="architecture-title">Dari sistem terpisah ke decentralized but integrated</h2>
               <p>Pilih tahap untuk melihat sistem lama, masa transisi, dan sistem target.</p></div><span class="admin-lock">ROADMAP</span></div>
             <p class="architecture-disclaimer">As-Is di roadmap masih berupa hipotesis yang perlu divalidasi. Prototype ini menunjukkan alur terintegrasi; dual-run dan rekonsiliasi paralel belum dijalankan secara nyata.</p>
@@ -286,8 +292,8 @@
             </div>
             <p class="architecture-timeline-note">Roadmap mencantumkan dua horizon: shadow traffic 14 hari dan runbook cutover T+8 setelah rekonsiliasi 7 hari memenuhi ambang. Batas cutover final belum disepakati; T+8 bukan izin cutover otomatis.</p>
           </section>
-          <div class="metric-grid" id="metrics"></div>
-          <div class="admin-grid">
+          <div class="metric-grid" data-admin-panel="summary" id="metrics"></div>
+          <div class="admin-grid" data-admin-panel="operations" hidden>
             <section class="panel toggles-panel"><div class="panel-heading"><div><h2>Simulasi masalah</h2><p>Matikan sambungan untuk mencoba penanganan gangguan.</p></div><span class="admin-lock">DEMO</span></div>
               <label class="toggle-row"><span><strong>Pengecekan stok</strong><small>Matikan untuk membuat stok tidak merespons.</small></span><input type="checkbox" id="toggle-inventory"><i></i></label>
               <label class="toggle-row"><span><strong>Sambungan kasir MK5</strong><small>Matikan untuk menahan pesanan sebelum masuk kasir.</small></span><input type="checkbox" id="toggle-pos"><i></i></label>
@@ -299,14 +305,14 @@
               <div id="dlq-list" class="dlq-list"><div class="empty-state">Belum ada pesan gagal.</div></div>
             </section>
           </div>
-          <div class="admin-grid lower-grid">
+          <div class="admin-grid lower-grid" data-admin-panel="operations" hidden>
             <section class="panel"><div class="panel-heading"><div><h2>Pesan yang sedang dikirim</h2><p>Jumlah percobaan dan waktu kirim berikutnya.</p></div></div><div id="queue-status" class="queue-status"></div></section>
             <section class="panel"><div class="panel-heading"><div><h2>Riwayat satu pesanan</h2><p>Masukkan nomor pesanan untuk melihat langkah-langkahnya.</p></div></div>
               <div class="scan-row"><input id="trace-order-id" placeholder="Contoh: ORD-…"><button id="load-trace" class="button button-secondary">Lihat riwayat</button></div>
               <div id="trace-output" class="trace-output"><div class="empty-state">Riwayat pesanan akan muncul di sini.</div></div>
             </section>
           </div>
-          <div class="admin-grid lower-grid">
+          <div class="admin-grid lower-grid" data-admin-panel="reports" hidden>
             <section class="panel"><div class="panel-heading"><div><h2>Penjualan harian</h2><p>Ringkasan dari transaksi kasir demo.</p></div></div>
               <div class="scan-row"><input id="sales-report-date" type="date"><button id="load-sales-report" class="button button-secondary">Tampilkan</button></div>
               <div id="sales-report" class="queue-status"><div class="empty-state">Pilih tanggal untuk melihat transaksi.</div></div>
@@ -315,7 +321,7 @@
               <div id="order-exceptions" class="order-history-list"><div class="empty-state">Memuat pesanan…</div></div>
             </section>
           </div>
-          <section class="panel privacy-panel"><div class="panel-heading"><div><h2>Permintaan data pelanggan</h2><p>Kelola permintaan data pribadi yang masih terbuka.</p></div></div>
+          <section class="panel privacy-panel" data-admin-panel="reports" hidden><div class="panel-heading"><div><h2>Permintaan data pelanggan</h2><p>Kelola permintaan data pribadi yang masih terbuka.</p></div></div>
             <div id="admin-privacy-requests" class="order-history-list"><div class="empty-state">Memuat permintaan…</div></div>
           </section>
         </section>
