@@ -11,6 +11,7 @@ let editingOrderId = null;
 let editingOrderLines = [];
 let currentPosOrder = null;
 let currentPosRewardsTimer = null;
+let offlinePaymentFlushRunning = false;
 let lastCustomerRequest = null;
 let customerOrderSnapshot = null;
 let customerOrderPollFailed = false;
@@ -18,6 +19,8 @@ let customerTab = "home";
 const consentStorageKey = "order-to-pos-demo-consent";
 const consentPreferences = { marketing: false, analytics: false, sweepstakes: false, location: false };
 const pickerMissingSelections = new Map();
+let toggleEditVersion = 0;
+let toggleFormDirty = false;
 const money = (value) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const statusNames = {
@@ -184,23 +187,42 @@ const demoPortalLabels = {
   pos: "Kasir",
   admin: "Admin"
 };
+let activePhaseId = 1;
+let phaseChangePending = false;
+const portalHealth = Object.fromEntries(Object.keys(demoPortalLabels).map((name) => [name, "checking"]));
+
+function renderPhasePortalStatus(phase) {
+  const portalCards = Object.keys(demoPortalLabels).map((name) => {
+    const required = phase.portals.includes(name);
+    const url = demoPortalUrls[name];
+    const health = portalHealth[name];
+    const healthLabel = health === "up" ? "UP" : health === "down" ? "DOWN" : "MEMERIKSA";
+    const openLink = required && url
+      ? `<a class="button button-secondary roadmap-portal-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Buka ${escapeHtml(demoPortalLabels[name])}</a>`
+      : '<span class="phase-portal-unused">Tidak perlu dibuka</span>';
+    return `<article class="phase-portal-card${required ? " required" : ""}">
+      <div class="phase-portal-card-heading"><strong>${escapeHtml(demoPortalLabels[name])}</strong><span class="phase-health phase-health-${health}">${healthLabel}</span></div>
+      <small>${required ? "Dibutuhkan pada fase ini" : "Di luar kebutuhan fase ini"}</small>${openLink}
+    </article>`;
+  }).join("");
+  document.querySelector("#phase-portal-status").innerHTML = portalCards;
+}
 
 function renderRoadmapPhase(phaseId) {
   const phase = roadmapPhases.find((item) => item.id === phaseId);
   if (!phase) return;
+  activePhaseId = phase.id;
   document.querySelectorAll("[data-roadmap-phase]").forEach((tab) => {
     const selected = Number(tab.dataset.roadmapPhase) === phase.id;
     tab.classList.toggle("active", selected);
     tab.setAttribute("aria-selected", String(selected));
     tab.tabIndex = selected ? 0 : -1;
+    tab.disabled = phaseChangePending;
   });
+  document.querySelector("#active-phase-badge").textContent = `FASE ${phase.id} AKTIF`;
+  renderPhasePortalStatus(phase);
   const tabs = document.querySelector("#roadmap-phase-content");
   tabs.setAttribute("aria-labelledby", `roadmap-phase-tab-${phase.id}`);
-  const portalLinks = phase.portals.map((name) => {
-    const url = demoPortalUrls[name];
-    if (!url) return "";
-    return `<a class="button button-secondary roadmap-portal-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Buka ${escapeHtml(demoPortalLabels[name])}</a>`;
-  }).join("");
   tabs.innerHTML = `
     <div class="roadmap-phase-heading">
       <div><span>FASE ${phase.id} · ${escapeHtml(phase.period)}</span><h3>${escapeHtml(phase.title)}</h3><p>${escapeHtml(phase.goal)}</p></div>
@@ -210,12 +232,28 @@ function renderRoadmapPhase(phaseId) {
       <section class="roadmap-phase-list"><h4>Sudah bisa dicoba di prototype</h4><ul>${phase.available.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>
       <section class="roadmap-phase-list roadmap-phase-future"><h4>Target roadmap · belum aktif</h4><ul>${phase.roadmap.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>
     </div>
-    <div class="roadmap-demo-steps"><h4>Urutan demonstrasi</h4><ol>${phase.steps.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ol></div>
-    <div class="roadmap-portal-links" aria-label="Buka portal untuk demonstrasi">${portalLinks}</div>`;
+    <div class="roadmap-demo-steps"><h4>Urutan demonstrasi</h4><ol>${phase.steps.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ol></div>`;
+}
+
+async function activateRoadmapPhase(phaseId) {
+  if (phaseChangePending || !roadmapPhases.some((phase) => phase.id === phaseId)) return;
+  phaseChangePending = true;
+  renderRoadmapPhase(activePhaseId);
+  try {
+    const result = await api("/admin/phase", { method: "POST", body: { phase: phaseId } });
+    renderRoadmapPhase(result.activePhase);
+    toast(`Fase ${result.activePhase} diaktifkan.`);
+  } catch (error) {
+    renderRoadmapPhase(activePhaseId);
+    toast(`Fase tidak dapat diubah: ${error.message}`);
+  } finally {
+    phaseChangePending = false;
+    renderRoadmapPhase(activePhaseId);
+  }
 }
 
 document.querySelectorAll("[data-roadmap-phase]").forEach((button) => {
-  button.addEventListener("click", () => renderRoadmapPhase(Number(button.dataset.roadmapPhase)));
+  button.addEventListener("click", () => activateRoadmapPhase(Number(button.dataset.roadmapPhase)));
   button.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
@@ -223,10 +261,35 @@ document.querySelectorAll("[data-roadmap-phase]").forEach((button) => {
     const nextPhase = ((Number(button.dataset.roadmapPhase) - 1 + direction + roadmapPhases.length) % roadmapPhases.length) + 1;
     const nextTab = document.querySelector(`[data-roadmap-phase="${nextPhase}"]`);
     nextTab.focus();
-    renderRoadmapPhase(nextPhase);
+    activateRoadmapPhase(nextPhase);
   });
 });
 if (activePage === "admin") renderRoadmapPhase(1);
+
+async function refreshPortalHealth() {
+  await Promise.all(Object.entries(demoPortalUrls).map(async ([name, url]) => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 3000);
+    try {
+      const response = await fetch(new URL("/health", url), {
+        cache: "no-store",
+        signal: controller.signal
+      });
+      const result = response.ok ? await response.json() : null;
+      portalHealth[name] = result?.status === "ok" && result.portal === name ? "up" : "down";
+    } catch {
+      portalHealth[name] = "down";
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }));
+  if (activePage === "admin") {
+    const upCount = Object.values(portalHealth).filter((status) => status === "up").length;
+    document.querySelector("#portal-health-summary").textContent = `${upCount}/${Object.keys(portalHealth).length} WEB UP`;
+    const phase = roadmapPhases.find((item) => item.id === activePhaseId);
+    if (phase) renderPhasePortalStatus(phase);
+  }
+}
 
 function renderCatalog(products) {
   const search = document.querySelector("#catalog-search").value.trim().toLocaleLowerCase("id");
@@ -1015,6 +1078,8 @@ function saveOfflinePayments(payments) {
 }
 
 async function flushOfflinePayments() {
+  if (offlinePaymentFlushRunning) return;
+  offlinePaymentFlushRunning = true;
   const queue = document.querySelector("#pos-offline-queue");
   try {
     const pending = readOfflinePayments();
@@ -1034,6 +1099,8 @@ async function flushOfflinePayments() {
     saveOfflinePayments(readOfflinePayments());
   } catch (error) {
     if (queue) queue.innerHTML = `<div class="inline-message">${escapeHtml(error.message)}</div>`;
+  } finally {
+    offlinePaymentFlushRunning = false;
   }
 }
 
@@ -1070,31 +1137,68 @@ document.querySelector("#pay-order").addEventListener("click", async () => {
         const pending = readOfflinePayments().filter((payment) => payment.orderId !== orderId);
         pending.push({ orderId, method, amountPaid });
         saveOfflinePayments(pending);
-        toast("Sambungan POS terputus. Pembayaran disimpan di antrean perangkat.");
+        toast(error.status === undefined
+          ? "API tidak dapat dihubungi. Pembayaran disimpan di antrean perangkat."
+          : `Server gagal mengonfirmasi pembayaran (HTTP ${error.status}: ${error.message}). Pembayaran disimpan di antrean; periksa status transaksi sebelum mencoba lagi.`);
       } catch (storageError) { toast(storageError.message); }
     } else toast(error.message);
   }
 });
 
+const adminToggleInputs = [
+  document.querySelector("#toggle-inventory"),
+  document.querySelector("#toggle-pos"),
+  document.querySelector("#toggle-outbox"),
+  document.querySelector("#toggle-shadow")
+];
+for (const input of adminToggleInputs) {
+  input.addEventListener("change", () => {
+    toggleEditVersion += 1;
+    toggleFormDirty = true;
+    document.querySelector("#toggle-result").textContent = "Ada perubahan yang belum disimpan.";
+  });
+}
+
+function applyAdminToggles(rows) {
+  const toggles = Object.fromEntries(rows.map(({ name, enabled }) => [name, Boolean(enabled)]));
+  document.querySelector("#toggle-inventory").checked = toggles.inventory;
+  document.querySelector("#toggle-pos").checked = toggles["pos-MK5"];
+  document.querySelector("#toggle-outbox").checked = toggles["outbox-relay"];
+  document.querySelector("#toggle-shadow").checked = toggles["shadow-mode"];
+}
+
 document.querySelector("#save-toggles").addEventListener("click", async () => {
+  const button = document.querySelector("#save-toggles");
+  const submittedVersion = toggleEditVersion;
   const body = {
     inventory: document.querySelector("#toggle-inventory").checked,
     posMK5: document.querySelector("#toggle-pos").checked,
     outboxRelay: document.querySelector("#toggle-outbox").checked,
     shadowMode: document.querySelector("#toggle-shadow").checked
   };
+  button.disabled = true;
   try {
-    await api("/admin/toggles", { method: "POST", body });
+    const result = await api("/admin/toggles", { method: "POST", body });
+    if (toggleEditVersion === submittedVersion) {
+      toggleFormDirty = false;
+      toggleEditVersion += 1;
+      applyAdminToggles(result.toggles);
+    }
     document.querySelector("#toggle-result").textContent = "Toggle diterapkan.";
     toast("Konfigurasi gangguan diperbarui.");
     loadAdmin();
   } catch (error) { document.querySelector("#toggle-result").textContent = error.message; }
+  finally { button.disabled = false; }
 });
 
 async function loadAdmin() {
+  const toggleVersionAtRequest = toggleEditVersion;
   try {
     const state = await api("/admin/state");
     document.querySelector("#admin-refresh").innerHTML = '<i></i> LIVE';
+    if (Number.isInteger(state.activePhase) && state.activePhase !== activePhaseId && !phaseChangePending) {
+      renderRoadmapPhase(state.activePhase);
+    }
     const counts = Object.fromEntries(state.counts.map((item) => [item.status, item.count]));
     const queueCount = state.queues.reduce((sum, item) => sum + item.count, 0);
     const cards = [
@@ -1104,11 +1208,9 @@ async function loadAdmin() {
       ["Belum terkirim", state.outbox.pending, "menunggu pengiriman"]
     ];
     document.querySelector("#metrics").innerHTML = cards.map(([label, value, note]) => `<div class="metric-card"><div class="metric-label">${label}</div><div class="metric-value">${value}</div><div class="metric-foot">${note}</div></div>`).join("");
-    const toggles = Object.fromEntries(state.toggles.map(({ name, enabled }) => [name, Boolean(enabled)]));
-    document.querySelector("#toggle-inventory").checked = toggles.inventory;
-    document.querySelector("#toggle-pos").checked = toggles["pos-MK5"];
-    document.querySelector("#toggle-outbox").checked = toggles["outbox-relay"];
-    document.querySelector("#toggle-shadow").checked = toggles["shadow-mode"];
+    if (!toggleFormDirty && toggleVersionAtRequest === toggleEditVersion) {
+      applyAdminToggles(state.toggles);
+    }
     document.querySelector("#dlq-count").textContent = String(state.dlq.length);
     document.querySelector("#dlq-list").innerHTML = state.dlq.length ? state.dlq.map((message) => `
       <div class="dlq-item"><div><strong>${escapeHtml(friendlyQueue(message.queue))}</strong><small>ID pesan: ${escapeHtml(message.eventId)} · ${Number(message.attempts)} kali gagal · ${escapeHtml(message.lastError || "Penyebab tidak diketahui")} · ${new Date(message.movedAt).toLocaleTimeString("id-ID")}</small></div>
@@ -1235,11 +1337,16 @@ if (activePage === "pos") {
   try { saveOfflinePayments(readOfflinePayments()); }
   catch (error) { document.querySelector("#pos-offline-queue").textContent = error.message; }
   window.addEventListener("online", flushOfflinePayments);
+  window.setInterval(() => {
+    if (navigator.onLine) void flushOfflinePayments();
+  }, 5000);
   if (navigator.onLine) flushOfflinePayments();
 }
 if (activePage === "admin") {
   document.querySelector("#sales-report-date").value = new Date().toISOString().slice(0, 10);
   loadSalesReport();
   loadAdmin();
+  refreshPortalHealth();
+  window.setInterval(refreshPortalHealth, 5000);
   window.setInterval(loadAdmin, 1000);
 }

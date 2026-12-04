@@ -62,10 +62,48 @@ test("each app endpoint serves its own page without navigation or role login", a
         assert.match(script.body, /Core Migration/);
         assert.match(script.body, /Target roadmap · belum aktif/);
       }
-      assert.equal((await app.inject({ method: "GET", url: "/health" })).json().portal, name);
+      const health = await app.inject({
+        method: "GET",
+        url: "/health",
+        headers: { origin: "http://127.0.0.1:3005" }
+      });
+      assert.equal(health.json().portal, name);
+      assert.equal(health.headers["access-control-allow-origin"], "http://127.0.0.1:3005");
     } finally {
       await app.close();
     }
+  }
+});
+
+test("admin can activate a phase and read the shared phase selection", async () => {
+  const runtime = await createApplication({
+    databasePath: ":memory:",
+    posDatabasePath: ":memory:",
+    startWorkers: false
+  });
+  try {
+    const initial = await runtime.app.inject({ method: "GET", url: "/admin/state" });
+    assert.equal(initial.statusCode, 200);
+    assert.equal(initial.json().activePhase, 1);
+
+    const activated = await runtime.app.inject({
+      method: "POST",
+      url: "/admin/phase",
+      payload: { phase: 2 }
+    });
+    assert.equal(activated.statusCode, 200);
+    assert.deepEqual(activated.json(), { activePhase: 2 });
+    assert.equal((await runtime.app.inject({ method: "GET", url: "/admin/state" })).json().activePhase, 2);
+
+    const invalid = await runtime.app.inject({
+      method: "POST",
+      url: "/admin/phase",
+      payload: { phase: 5 }
+    });
+    assert.equal(invalid.statusCode, 422);
+    assert.equal((await runtime.app.inject({ method: "GET", url: "/admin/state" })).json().activePhase, 2);
+  } finally {
+    await runtime.close();
   }
 });
 

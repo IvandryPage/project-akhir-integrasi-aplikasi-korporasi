@@ -423,9 +423,35 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
     return { suggestions: await whatsapp.suggest(body.text) };
   });
 
-  app.get("/admin/state", async () => ({
-    ...await orders.getDashboard(), pos: pos.summary(), disclaimer
-  }));
+  app.get("/admin/state", async () => {
+    const activePhaseResult = await storeDb.query<{ value: string }>(
+      "SELECT value FROM app_settings WHERE name = 'active-phase'"
+    );
+    const activePhase = Number(activePhaseResult.rows[0]?.value);
+    if (!Number.isInteger(activePhase) || activePhase < 1 || activePhase > 4) {
+      throw new Error("Konfigurasi fase aktif tidak valid.");
+    }
+    return {
+      ...await orders.getDashboard(), pos: pos.summary(), activePhase, disclaimer
+    };
+  });
+
+  app.post("/admin/phase", async (request) => {
+    const body = request.body as { phase?: unknown } | undefined;
+    if (!body || Object.keys(body).length !== 1 || !Number.isInteger(body.phase) ||
+      Number(body.phase) < 1 || Number(body.phase) > 4) {
+      throw new ApiProblem(422, "invalid-phase", "Fase aktif harus berupa angka bulat dari 1 sampai 4.");
+    }
+    const phase = Number(body.phase);
+    await storeDb.transaction(async (connection) => {
+      const result = await connection.query(
+        "UPDATE app_settings SET value = ? WHERE name = 'active-phase'",
+        [String(phase)]
+      );
+      if (result.rowCount !== 1) throw new Error("Konfigurasi fase aktif tidak ditemukan.");
+    });
+    return { activePhase: phase };
+  });
 
   app.get("/admin/reports/sales", async (request) => {
     const date = String((request.query as { date?: string }).date ?? new Date().toISOString().slice(0, 10));
@@ -661,6 +687,11 @@ export function createPortalApplication(
   ];
   html = html.replace("<body>", `<body ${attributes.join(" ")}>`);
   const app = Fastify({ logger: false });
+  app.register(cors, {
+    origin: getPortalOrigins(config),
+    methods: ["GET", "OPTIONS"],
+    maxAge: 600
+  });
   app.get("/", async (_request, reply) => reply.type("text/html; charset=utf-8").send(html));
   app.get("/styles.css", async (_request, reply) => reply.type("text/css; charset=utf-8").send(readFileSync(join(root, "public", "styles.css"))));
   app.get("/app.js", async (_request, reply) => reply.type("text/javascript; charset=utf-8").send(readFileSync(join(root, "public", "app.js"))));

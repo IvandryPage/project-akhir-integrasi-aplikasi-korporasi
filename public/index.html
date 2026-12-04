@@ -215,8 +215,8 @@
             <p class="subtitle">Lihat pesanan, masalah sambungan, dan pesan yang perlu dikirim ulang.</p></div><span id="admin-refresh" class="live-pill"><i></i> MEMUAT</span></div>
           <section class="panel roadmap-demo-panel" aria-labelledby="roadmap-demo-title">
             <div class="panel-heading"><div><p class="eyebrow">DEMO PERJALANAN SISTEM</p><h2 id="roadmap-demo-title">Jelajahi Fase 1 sampai Fase 4</h2>
-              <p>Pilih fase untuk melihat alur demo, kemampuan yang sudah berjalan, dan target roadmap berikutnya.</p></div><span class="admin-lock">FASE 1–4</span></div>
-            <p class="roadmap-demo-note">Ini panduan demonstrasi, bukan pengubah fase deployment. Fitur yang belum tersedia ditandai sebagai target roadmap agar tidak disalahartikan sebagai integrasi aktif.</p>
+              <p>Pilih fase aktif demo untuk melihat alur dan portal yang perlu dibuka.</p></div><span id="active-phase-badge" class="admin-lock">FASE 1</span></div>
+            <p class="roadmap-demo-note">Fase aktif tersimpan bersama dan terlihat oleh semua sesi Admin. Status UP/DOWN memeriksa endpoint portal; pergantian fase tidak menyalakan atau mematikan proses web. Fitur yang belum tersedia tetap ditandai sebagai target roadmap.</p>
             <div class="roadmap-phase-tabs" role="tablist" aria-label="Fase roadmap">
               <button type="button" class="active" role="tab" id="roadmap-phase-tab-1" aria-controls="roadmap-phase-content" aria-selected="true" data-roadmap-phase="1"><span>FASE 1</span>Foundation</button>
               <button type="button" role="tab" id="roadmap-phase-tab-2" aria-controls="roadmap-phase-content" aria-selected="false" data-roadmap-phase="2"><span>FASE 2</span>Data Layer</button>
@@ -224,6 +224,10 @@
               <button type="button" role="tab" id="roadmap-phase-tab-4" aria-controls="roadmap-phase-content" aria-selected="false" data-roadmap-phase="4"><span>FASE 4</span>Optimization</button>
             </div>
             <div id="roadmap-phase-content" role="tabpanel" aria-labelledby="roadmap-phase-tab-1" aria-live="polite"></div>
+            <section class="phase-portal-panel" aria-labelledby="phase-portal-title">
+              <div class="panel-heading"><div><h3 id="phase-portal-title">Portal dan status layanan</h3><p>Portal yang dibutuhkan untuk fase aktif ditandai agar mudah ditemukan.</p></div><span id="portal-health-summary" class="count-pill">MEMERIKSA</span></div>
+              <div id="phase-portal-status" class="phase-portal-grid" aria-live="polite"></div>
+            </section>
           </section>
           <section class="panel architecture-panel" aria-labelledby="architecture-title">
             <div class="panel-heading"><div><p class="eyebrow">PERJALANAN ARSITEKTUR</p><h2 id="architecture-title">Dari sistem terpisah ke decentralized but integrated</h2>

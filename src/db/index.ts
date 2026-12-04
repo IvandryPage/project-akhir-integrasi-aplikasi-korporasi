@@ -76,6 +76,9 @@ CREATE TABLE IF NOT EXISTS trace_events (
 CREATE TABLE IF NOT EXISTS app_toggles (
   name TEXT PRIMARY KEY, enabled INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS app_settings (
+  name TEXT PRIMARY KEY, value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS privacy_requests (
   request_id TEXT PRIMARY KEY, member_id TEXT NOT NULL, request_type TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'OPEN', created_at TEXT NOT NULL, resolved_at TEXT
@@ -182,5 +185,6 @@ function seed(omni: DatabaseSync, legacyPos: DatabaseSync): void {
   omni.prepare("INSERT OR IGNORE INTO app_toggles VALUES ('pos-MK5', 1)").run();
   omni.prepare("INSERT OR IGNORE INTO app_toggles VALUES ('outbox-relay', 1)").run();
   omni.prepare("INSERT OR IGNORE INTO app_toggles VALUES ('shadow-mode', 0)").run();
+  omni.prepare("INSERT OR IGNORE INTO app_settings VALUES ('active-phase', '1')").run();
 }
 

@@ -34,13 +34,13 @@ Arsitektur target menggunakan **Modular Monolith + API Gateway + RabbitMQ**, buk
 | Integrasi pesan | RabbitMQ, outbox, antrean per gerai, retry, circuit breaker, DLQ dan replay |
 | POS lama | Adaptor ACL ke database SQLite lokal `data\\legacy_pos.db` |
 | Operasional toko | Picker, kode/QR ambil, kasir dan pembayaran simulasi |
-| Admin | Status antrean, DLQ, trace, laporan demo, pengecualian, walkthrough Fase 1–4, dan tampilan As-Is/paralel/To-Be |
+| Admin | Status antrean, DLQ, trace, laporan demo, pengecualian, aktivasi Fase 1–4 dan pemantauan portal, serta tampilan As-Is/paralel/To-Be |
 
 Runtime aplikasi memakai PostgreSQL dan RabbitMQ. Data POS demo tetap berada di SQLite terpisah. Migrasi PostgreSQL dijalankan saat server mulai; perintah migrasi manual juga tersedia.
 
 Jika file `data\\omni.db` dari percobaan lama masih ada, runtime baru tidak otomatis mengimpor atau menghapusnya. PostgreSQL adalah penyimpanan Omni saat aplikasi berjalan; `data\\legacy_pos.db` hanya menyimpan POS demo.
 
-**Yang belum diimplementasikan:** dual-run dan rekonsiliasi nyata antara sistem lama dan baru, koneksi ke POS vendor, WhatsApp Business Platform, payment gateway, marketplace, serta consent end-to-end. Walkthrough **Fase 1–4** di Admin memandu demonstrasi fitur prototype dan membedakannya dari target roadmap; memilih fase tidak mengubah deployment atau mengaktifkan layanan yang belum ada. Tab **Jalankan paralel** menjelaskan rencana roadmap, bukan menyalin transaksi ke sistem kedua. Toggle **Shadow mode** juga hanya menyimpan konfigurasi demo dan belum mengubah alur pesanan.
+**Yang belum diimplementasikan:** dual-run dan rekonsiliasi nyata antara sistem lama dan baru, koneksi ke POS vendor, WhatsApp Business Platform, payment gateway, marketplace, serta consent end-to-end. Fase aktif demo di Admin tersimpan bersama dan menentukan portal yang direkomendasikan untuk dibuka; indikator UP/DOWN memeriksa endpoint health masing-masing portal. Semua proses portal tetap berjalan bersamaan—pemilihan fase tidak mengubah deployment atau mengaktifkan layanan yang belum ada. Tab **Jalankan paralel** menjelaskan rencana roadmap, bukan menyalin transaksi ke sistem kedua. Toggle **Shadow mode** juga hanya menyimpan konfigurasi demo dan belum mengubah alur pesanan.
 
 ## Menjalankan di Windows
 
@@ -151,7 +151,7 @@ Total yang diharapkan: **Rp88.626**. Halaman juga menampilkan nomor pesanan dan 
 
 ## Demonstrasi perjalanan Fase 1–4
 
-Buka portal Admin (`http://127.0.0.1:3005`) dan pilih tombol **Fase 1**, **Fase 2**, **Fase 3**, atau **Fase 4** pada bagian **Jelajahi Fase 1 sampai Fase 4**. Setiap fase menampilkan tujuan, kemampuan yang benar-benar bisa dicoba di prototype, target roadmap yang belum aktif, urutan demonstrasi, dan tombol untuk membuka portal terkait. Port yang dipakai mengikuti konfigurasi lokal di `.env`.
+Buka portal Admin (`http://127.0.0.1:3005`) dan pilih tombol **Fase 1**, **Fase 2**, **Fase 3**, atau **Fase 4** pada bagian **Jelajahi Fase 1 sampai Fase 4** untuk mengaktifkan fase demo secara bersama. Setiap fase menampilkan tujuan, kemampuan yang benar-benar bisa dicoba di prototype, target roadmap yang belum aktif, urutan demonstrasi, portal yang dibutuhkan, dan status UP/DOWN hasil pemeriksaan health. Tombol **Buka** tersedia untuk portal yang dibutuhkan; port mengikuti konfigurasi lokal di `.env`.
 
 ### Fase 1 — Foundation
 
@@ -183,7 +183,7 @@ Prototype mendemonstrasikan beberapa gerai dan loyalti, bukan migrasi penuh 10 g
 2. Masukkan nomor pesanan ke **Riwayat satu pesanan** untuk melihat perjalanan antar modul.
 3. Diskusikan target optimasi roadmap yang belum tersedia: FinOps, katalog data, prakiraan permintaan ML, DR, audit, serta penonaktifan modul lama.
 
-Fase-fase ini adalah walkthrough untuk menjelaskan urutan transformasi, bukan tombol untuk mengubah sistem berjalan ke fase deployment tertentu. Kemampuan yang belum tersedia ditandai agar demo tetap jujur terhadap implementasi.
+Pergantian fase mengubah fase demo yang tersimpan dan daftar portal yang disarankan, tetapi tidak menyalakan atau mematikan proses web. Semua portal tetap bisa merespons selama server berjalan. Kemampuan yang belum tersedia ditandai agar demo tetap jujur terhadap implementasi.
 
 ## Panduan penggunaan seluruh portal
 
@@ -239,6 +239,7 @@ Jika permintaan pembayaran gagal karena koneksi atau server, portal Kasir dapat 
 
 ### Admin / pemantauan integrasi
 
+- **Fase aktif dan portal:** pilih fase untuk menyimpan konfigurasi demo bersama. Daftar menandai portal yang dibutuhkan, membuka tautan portal terkait, dan memeriksa status UP/DOWN lewat `/health`. Semua portal tetap berjalan; fase tidak menghentikan proses web.
 - **Perjalanan Arsitektur:** bandingkan As-Is, jalankan paralel, dan To-Be. As-Is adalah hipotesis roadmap; tampilan paralel hanya penjelasan dan belum mengirim salinan transaksi ke sistem kedua.
 - **Ringkasan:** total pesanan, pesan antre, pesan gagal, dan outbox yang belum terkirim. Panel diperbarui otomatis.
 - **Simulasi masalah:** matikan/nyalakan pemeriksaan stok, adaptor POS MK5, atau pengiriman pesan. Tekan **Simpan pilihan** untuk menerapkan. Pulihkan layanan setelah eksperimen. Toggle **Shadow mode** saat ini hanya menyimpan konfigurasi.
