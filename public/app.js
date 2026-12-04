@@ -2,6 +2,7 @@ const portal = document.body.dataset.appView;
 const pageByPortal = { customer: "app", cs: "cs", picker: "picking", pos: "pos", admin: "admin" };
 const activePage = pageByPortal[portal];
 const apiBase = document.body.dataset.apiBase;
+const demoPortalUrls = JSON.parse(decodeURIComponent(document.body.dataset.demoUrls || "%7B%7D"));
 let cart = new Map();
 let csLines = [];
 let csSuggestedLines = [];
@@ -90,6 +91,142 @@ async function api(path, { method = "GET", body, headers = {}, onResponse } = {}
   }
   return payload;
 }
+
+const roadmapPhases = [
+  {
+    id: 1,
+    title: "Foundation",
+    period: "Bulan 0–3",
+    goal: "Bangun jalur pesanan pertama yang tahan gangguan dan menghubungkan kanal ke POS gerai pilot.",
+    available: [
+      "Pesanan pelanggan dan formulir CS memakai model pesanan yang sama.",
+      "Order Hub, outbox, antrean, retry, circuit breaker, DLQ, dan replay untuk demonstrasi gangguan.",
+      "Adaptor POS memuat keranjang dari kode ambil; pembayaran demo tercatat dan dapat dilaporkan."
+    ],
+    roadmap: [
+      "Shadow-run dan rekonsiliasi nyata dengan POS lama selama 14 hari belum berjalan.",
+      "SSO, API Gateway produksi, alert operasional, dan validasi kesiapan gerai belum diterapkan."
+    ],
+    steps: [
+      "Buat pesanan lewat Pelanggan atau formulir CS, lalu pilih gerai MK5.",
+      "Di Petugas toko, tandai pesanan siap. Di Kasir, cari kode ambil dan selesaikan pembayaran.",
+      "Di Admin, periksa jejak pesanan dan laporan penjualan harian."
+    ],
+    portals: ["customer", "cs", "picker", "pos", "admin"]
+  },
+  {
+    id: 2,
+    title: "Data Layer",
+    period: "Bulan 3–9",
+    goal: "Perkuat kualitas data, persetujuan pelanggan, ketersediaan stok, dan operasi saat gerai terputus.",
+    available: [
+      "Stok diperiksa dan direservasi saat pesanan dibuat; pembatalan atau penjualan memperbarui reservasi.",
+      "Pelanggan dapat mengubah preferensi demo dan mengajukan permintaan akses, koreksi, atau penghapusan data.",
+      "Gangguan stok dapat dicoba dengan toggle Admin; pesanan tertahan dan diproses kembali saat layanan pulih."
+    ],
+    roadmap: [
+      "Medallion warehouse, dbt, skor kualitas data, serta MDM produk/member belum tersedia.",
+      "WhatsApp Business Platform, store edge offline 24 jam, dan consent end-to-end belum terintegrasi."
+    ],
+    steps: [
+      "Di Pelanggan → Akun, ubah persetujuan demo dan lihat riwayat lokal di browser.",
+      "Untuk mencoba pemulihan: matikan Pengecekan stok di Admin, buat pesanan, lalu aktifkan kembali.",
+      "Amati status pesanan dan antrean Admin setelah stok pulih; kembalikan toggle ke kondisi aktif."
+    ],
+    portals: ["customer", "admin"]
+  },
+  {
+    id: 3,
+    title: "Core Migration",
+    period: "Bulan 9–18",
+    goal: "Pindahkan alur inti secara bertahap ke platform bersama dan perluas layanan lintas gerai.",
+    available: [
+      "Alur pesanan mendukung gerai demo MK1 dan MK5 dari kanal pelanggan maupun CS.",
+      "Loyalti demo memberi poin dan kupon setelah transaksi kasir selesai.",
+      "Laporan penjualan merangkum transaksi yang tercatat pada POS demo."
+    ],
+    roadmap: [
+      "Migrasi 10 gerai, harga dan promosi terpadu, serta tutup buku otomatis belum diterapkan.",
+      "Marketplace dan penghentian alur file lama masih merupakan target roadmap."
+    ],
+    steps: [
+      "Buat satu pesanan untuk MK1 dan satu untuk MK5, dari Pelanggan atau CS.",
+      "Siapkan dan bayarkan pesanan di portal toko yang sesuai; periksa poin dan kupon anggota.",
+      "Bandingkan pesanan dan transaksi pada laporan harian Admin."
+    ],
+    portals: ["customer", "cs", "picker", "pos", "admin"]
+  },
+  {
+    id: 4,
+    title: "Optimization",
+    period: "Bulan 18–36",
+    goal: "Optimalkan operasi dan tata kelola data setelah migrasi inti stabil.",
+    available: [
+      "Admin menampilkan metrik pesanan, status antrean, pesan gagal, replay DLQ, dan jejak per pesanan.",
+      "Laporan penjualan harian serta permintaan privasi dapat diperiksa dari portal Admin."
+    ],
+    roadmap: [
+      "FinOps, katalog data, prakiraan permintaan ML, dan target kualitas data belum tersedia.",
+      "DR drill dengan target RTO/RPO, audit keamanan/PDP, dan penonaktifan modul lama belum dijalankan."
+    ],
+    steps: [
+      "Buka Admin untuk melihat metrik, antrean, serta pesan gagal.",
+      "Masukkan nomor pesanan ke Riwayat satu pesanan untuk melihat perjalanan antar modul.",
+      "Tampilkan laporan penjualan dan diskusikan target optimasi roadmap yang masih perlu dibangun."
+    ],
+    portals: ["admin"]
+  }
+];
+const demoPortalLabels = {
+  customer: "Pelanggan",
+  cs: "CS",
+  picker: "Petugas toko",
+  pos: "Kasir",
+  admin: "Admin"
+};
+
+function renderRoadmapPhase(phaseId) {
+  const phase = roadmapPhases.find((item) => item.id === phaseId);
+  if (!phase) return;
+  document.querySelectorAll("[data-roadmap-phase]").forEach((tab) => {
+    const selected = Number(tab.dataset.roadmapPhase) === phase.id;
+    tab.classList.toggle("active", selected);
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+  });
+  const tabs = document.querySelector("#roadmap-phase-content");
+  tabs.setAttribute("aria-labelledby", `roadmap-phase-tab-${phase.id}`);
+  const portalLinks = phase.portals.map((name) => {
+    const url = demoPortalUrls[name];
+    if (!url) return "";
+    return `<a class="button button-secondary roadmap-portal-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Buka ${escapeHtml(demoPortalLabels[name])}</a>`;
+  }).join("");
+  tabs.innerHTML = `
+    <div class="roadmap-phase-heading">
+      <div><span>FASE ${phase.id} · ${escapeHtml(phase.period)}</span><h3>${escapeHtml(phase.title)}</h3><p>${escapeHtml(phase.goal)}</p></div>
+      <span class="roadmap-phase-number">0${phase.id}</span>
+    </div>
+    <div class="roadmap-phase-columns">
+      <section class="roadmap-phase-list"><h4>Sudah bisa dicoba di prototype</h4><ul>${phase.available.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>
+      <section class="roadmap-phase-list roadmap-phase-future"><h4>Target roadmap · belum aktif</h4><ul>${phase.roadmap.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></section>
+    </div>
+    <div class="roadmap-demo-steps"><h4>Urutan demonstrasi</h4><ol>${phase.steps.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ol></div>
+    <div class="roadmap-portal-links" aria-label="Buka portal untuk demonstrasi">${portalLinks}</div>`;
+}
+
+document.querySelectorAll("[data-roadmap-phase]").forEach((button) => {
+  button.addEventListener("click", () => renderRoadmapPhase(Number(button.dataset.roadmapPhase)));
+  button.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const direction = event.key === "ArrowRight" ? 1 : -1;
+    const nextPhase = ((Number(button.dataset.roadmapPhase) - 1 + direction + roadmapPhases.length) % roadmapPhases.length) + 1;
+    const nextTab = document.querySelector(`[data-roadmap-phase="${nextPhase}"]`);
+    nextTab.focus();
+    renderRoadmapPhase(nextPhase);
+  });
+});
+if (activePage === "admin") renderRoadmapPhase(1);
 
 function renderCatalog(products) {
   const search = document.querySelector("#catalog-search").value.trim().toLocaleLowerCase("id");
@@ -481,6 +618,20 @@ document.querySelector("#customer-result").addEventListener("click", async (even
 
 document.querySelector("#server-address").textContent = window.location.host;
 document.querySelectorAll(".page").forEach((page) => page.classList.toggle("active", page.id === `page-${activePage}`));
+
+document.querySelectorAll("[data-architecture-view]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const selectedView = button.dataset.architectureView;
+    document.querySelectorAll("[data-architecture-view]").forEach((tab) => {
+      const selected = tab === button;
+      tab.classList.toggle("active", selected);
+      tab.setAttribute("aria-pressed", String(selected));
+    });
+    document.querySelectorAll("[data-architecture-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.architecturePanel !== selectedView;
+    });
+  });
+});
 
 document.querySelector("#customer-ref").addEventListener("change", () => {
   closeOrderEditor();

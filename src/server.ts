@@ -651,9 +651,13 @@ export function createPortalApplication(
   const htmlPath = join(root, "public", "index.html");
   let html = readFileSync(htmlPath, "utf8");
   const apiBase = `http://${config.host}:${config.apiPort}`;
+  const demoUrls = Object.fromEntries(
+    portalNames.map((name) => [name, `http://${config.host}:${config.portalPorts[name]}`])
+  );
   const attributes = [
     `data-app-view="${portal}"`,
-    `data-api-base="${apiBase.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"`
+    `data-api-base="${apiBase.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"`,
+    `data-demo-urls="${encodeURIComponent(JSON.stringify(demoUrls))}"`
   ];
   html = html.replace("<body>", `<body ${attributes.join(" ")}>`);
   const app = Fastify({ logger: false });

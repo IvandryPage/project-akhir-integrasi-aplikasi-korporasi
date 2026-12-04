@@ -17,6 +17,15 @@ test("each app endpoint serves its own page without navigation or role login", a
       assert.equal(response.statusCode, 200);
       assert.match(response.body, new RegExp(`data-app-view="${name}"`));
       assert.ok(response.body.includes('data-api-base="http://127.0.0.1:3000"'));
+      const demoUrlsAttribute = response.body.match(/data-demo-urls="([^"]+)"/)?.[1];
+      assert.ok(demoUrlsAttribute);
+      assert.deepEqual(JSON.parse(decodeURIComponent(demoUrlsAttribute)), {
+        customer: "http://127.0.0.1:3001",
+        cs: "http://127.0.0.1:3002",
+        picker: "http://127.0.0.1:3003",
+        pos: "http://127.0.0.1:3004",
+        admin: "http://127.0.0.1:3005"
+      });
       assert.doesNotMatch(response.body, /<nav\b|<a\b|data-portal/);
       assert.doesNotMatch(response.body, /role-select|v1\/auth\/login/);
       if (name === "customer") {
@@ -44,7 +53,15 @@ test("each app endpoint serves its own page without navigation or role login", a
         assert.match(response.body, /Pesanan siap diambil/);
       }
       if (name === "pos") assert.match(response.body, /id="pos-payment-method"/);
-      if (name === "admin") assert.match(response.body, /id="load-sales-report"/);
+      if (name === "admin") {
+        assert.match(response.body, /id="load-sales-report"/);
+        assert.match(response.body, /id="roadmap-phase-tab-1"/);
+        assert.match(response.body, /data-roadmap-phase="4"/);
+        assert.match(response.body, /role="tabpanel" aria-labelledby="roadmap-phase-tab-1"/);
+        const script = await app.inject({ method: "GET", url: "/app.js" });
+        assert.match(script.body, /Core Migration/);
+        assert.match(script.body, /Target roadmap · belum aktif/);
+      }
       assert.equal((await app.inject({ method: "GET", url: "/health" })).json().portal, name);
     } finally {
       await app.close();

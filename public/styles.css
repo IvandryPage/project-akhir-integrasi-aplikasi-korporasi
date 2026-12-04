@@ -226,3 +226,49 @@ body.customer-flow-open{overflow:hidden}
   .toast{left:15px;right:15px;bottom:18px;text-align:center}
 }
 @media(max-width:319px){body{min-width:0}}
+.architecture-panel{margin-bottom:18px}
+.architecture-panel .panel-heading{align-items:flex-start}
+.architecture-panel .panel-heading h2{margin:0;font-size:16px}
+.architecture-panel .panel-heading .eyebrow{margin:0 0 7px}
+.architecture-disclaimer{margin:-5px 0 15px;padding:10px 12px;border:1px solid #e8e2ce;border-radius:6px;background:#fbf8ef;color:#756744;font-size:10px;line-height:1.55}
+.architecture-tabs{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:16px}
+.architecture-tabs button{border:1px solid #dce6e6;border-radius:6px;background:#fff;color:#60747a;padding:9px 13px;font:600 10px "DM Sans";cursor:pointer}
+.architecture-tabs button:hover{background:#f0f7f5}
+.architecture-tabs button.active{border-color:#147d73;background:#e8f5f2;color:#116c63}
+.architecture-view[hidden]{display:none}
+.architecture-view-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 13px}
+.architecture-view-heading strong,.architecture-view-heading small{display:block}
+.architecture-view-heading strong{font:700 12px "Segoe UI",sans-serif;color:#243b42}
+.architecture-view-heading small{margin-top:4px;color:#7a8b8f;font-size:9px}
+.architecture-badge{flex-shrink:0;border-radius:4px;padding:5px 7px;font-size:8px;font-weight:700;letter-spacing:.5px}
+.architecture-badge-legacy{background:#fbf1e7;color:#9a672f}
+.architecture-badge-parallel{background:#f0effb;color:#635a9c}
+.architecture-badge-new{background:#e8f5f0;color:#16836f}
+.architecture-flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px}
+.architecture-step{position:relative;display:grid;align-content:start;gap:7px;min-width:0}
+.architecture-step:not(:last-child):after{content:"→";position:absolute;right:-21px;top:50%;color:#70a69e;font-size:17px;font-weight:700;transform:translateY(-50%)}
+.architecture-step-label{color:#168174;font-size:8px;font-weight:700;letter-spacing:1px}
+.architecture-node{min-height:57px;padding:10px;border:1px solid #e0e8e8;border-radius:6px;background:#fbfcfc}
+.architecture-node strong,.architecture-node small{display:block}
+.architecture-node strong{color:#294149;font-size:10px}
+.architecture-node small{margin-top:4px;color:#7d8c90;font-size:9px;line-height:1.4}
+.architecture-callout{margin:13px 0 0;padding:10px 12px;border-left:3px solid #8e9ba0;background:#f6f8f8;color:#65777b;font-size:9px;line-height:1.55}
+.architecture-route{padding:12px;border:1px solid #e4e9e9;border-radius:7px}
+.architecture-route+.architecture-route{margin-top:10px}
+.architecture-route-legacy{background:#fdfbf7}
+.architecture-route-new{background:#f8fcfb}
+.architecture-route-label{display:flex;justify-content:space-between;gap:10px;margin-bottom:10px}
+.architecture-route-label strong{font-size:10px;color:#33484d}
+.architecture-route-label span{font-size:9px;color:#849195}
+.architecture-route .architecture-flow{gap:20px}
+.architecture-route .architecture-step:not(:last-child):after{right:-16px}
+.architecture-route .architecture-node{min-height:51px;padding:8px}
+.architecture-rollout{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid #e8eeee}
+.architecture-rollout>div{padding:10px;border:1px solid #e5ebeb;border-radius:6px;background:#fff}
+.architecture-rollout span,.architecture-rollout strong,.architecture-rollout small{display:block}
+.architecture-rollout span{color:#168174;font-size:8px;font-weight:700;letter-spacing:.5px}
+.architecture-rollout strong{margin-top:6px;color:#344a50;font-size:9px}
+.architecture-rollout small{margin-top:4px;color:#819094;font-size:8px;line-height:1.4}
+.architecture-timeline-note{margin:8px 0 0;color:#849195;font-size:8px;line-height:1.5}
+@media(max-width:760px){.architecture-flow{grid-template-columns:1fr;gap:10px}.architecture-step:not(:last-child):after{content:"↓";right:auto;left:50%;top:auto;bottom:-17px;transform:translateX(-50%);z-index:1}.architecture-route .architecture-flow{gap:10px}.architecture-route-label{flex-direction:column;gap:3px}.architecture-rollout{grid-template-columns:repeat(2,minmax(0,1fr))}.architecture-panel .panel-heading h2{font-size:14px}}
+.roadmap-demo-panel{margin-bottom:18px}.roadmap-demo-panel .panel-heading{align-items:flex-start}.roadmap-demo-panel .panel-heading h2{margin:0;font-size:16px}.roadmap-demo-panel .panel-heading .eyebrow{margin:0 0 7px}.roadmap-demo-note{margin:-5px 0 15px;padding:10px 12px;border:1px solid #dcece8;border-radius:6px;background:#f0f7f5;color:#456a66;font-size:10px;line-height:1.55}.roadmap-phase-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-bottom:16px}.roadmap-phase-tabs button{display:flex;flex-direction:column;align-items:flex-start;gap:5px;border:1px solid #dce6e6;border-radius:6px;background:#fff;color:#52686d;padding:10px 12px;font:600 10px "DM Sans";cursor:pointer;text-align:left}.roadmap-phase-tabs button span{color:#7b9292;font-size:8px;letter-spacing:.7px}.roadmap-phase-tabs button:hover{background:#f0f7f5}.roadmap-phase-tabs button.active{border-color:#147d73;background:#e8f5f2;color:#116c63}.roadmap-phase-tabs button.active span{color:#147d73}.roadmap-phase-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:3px 0 13px;border-bottom:1px solid #e8eeee}.roadmap-phase-heading>div>span{color:#168174;font-size:8px;font-weight:700;letter-spacing:.6px}.roadmap-phase-heading h3{margin:5px 0 0;color:#243b42;font:700 15px "Segoe UI",sans-serif}.roadmap-phase-heading p{margin:5px 0 0;color:#74848b;font-size:10px;line-height:1.5}.roadmap-phase-number{color:#e3efed;font:800 38px "Segoe UI",sans-serif;line-height:1}.roadmap-phase-columns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.roadmap-phase-list{padding:12px;border:1px solid #dcece8;border-radius:6px;background:#f7fbfa}.roadmap-phase-list h4,.roadmap-demo-steps h4{margin:0;color:#294149;font-size:10px}.roadmap-phase-list ul,.roadmap-demo-steps ol{margin:9px 0 0;padding-left:17px;color:#62777b;font-size:9px;line-height:1.6}.roadmap-phase-list li+li,.roadmap-demo-steps li+li{margin-top:5px}.roadmap-phase-future{border-color:#eee5d3;background:#fcfaf5}.roadmap-phase-future h4{color:#80653d}.roadmap-demo-steps{margin-top:13px;padding:12px;border:1px solid #e5ebeb;border-radius:6px;background:#fff}.roadmap-demo-steps ol{margin-top:7px}.roadmap-portal-links{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}.roadmap-portal-link{padding:8px 10px;text-decoration:none;font-size:9px}.roadmap-phase-tabs button:focus-visible,.roadmap-portal-link:focus-visible{outline:2px solid #147d73;outline-offset:2px}@media(max-width:760px){.roadmap-phase-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.roadmap-phase-columns{grid-template-columns:1fr}.roadmap-demo-panel .panel-heading h2{font-size:14px}}
