@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sistem Baru Terintegrasi | Order-to-POS</title>
+  <style>
+    :root{font-family:Segoe UI,sans-serif;color:#20343c;background:#f3f6f5}*{box-sizing:border-box}
+    body{margin:0}.top{background:#10212c;color:white;padding:18px 24px}.top small{display:block;color:#b9c7c4;margin-top:4px}
+    main{max-width:980px;margin:auto;padding:28px 20px}.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+    .node{border:1px solid #dae7e3;border-radius:8px;background:white;padding:14px;min-height:120px}.node strong{display:block;font-size:13px;margin:8px 0 5px}
+    .node span{font-size:10px;color:#16836f;font-weight:800}.node p{margin:0;color:#74848b;font-size:11px;line-height:1.5}
+    .result{margin-top:18px;border:1px solid #cfe4dc;border-radius:8px;background:#edf7f3;padding:15px}
+    .result strong{display:block;margin-bottom:5px}.result p{margin:0;color:#4f7067;font-size:12px;line-height:1.6}
+    .links{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:14px}.links a{border:1px solid #d7e5e1;border-radius:7px;background:white;padding:11px;text-align:center;text-decoration:none;color:#31575c;font-size:12px;font-weight:700}
+    .links a:first-child{background:#147d73;border-color:#147d73;color:white}
+    @media(max-width:760px){.flow,.links{grid-template-columns:1fr 1fr}.node{min-height:100px}}
+  </style>
+</head>
+<body>
+  <header class="top"><strong>Sistem Baru Terintegrasi</strong><small>Semua pesanan masuk ke satu alur, lalu barang dimuat otomatis ke kasir.</small></header>
+  <main>
+    <h1>Alur sistem baru</h1>
+    <div class="flow">
+      <article class="node"><span>1 · MASUK</span><strong>Pelanggan atau CS</strong><p>Pesanan dibuat melalui aplikasi atau formulir CS.</p></article>
+      <article class="node"><span>2 · CATAT</span><strong>Order Hub</strong><p>Satu nomor pesanan, satu format barang, satu status.</p></article>
+      <article class="node"><span>3 · ANTRE</span><strong>Pesan keluar</strong><p>Pesanan dikirim ke gerai dan dicoba lagi jika gagal.</p></article>
+      <article class="node"><span>4 · SIAPKAN</span><strong>Petugas toko</strong><p>Petugas menyiapkan barang dari daftar yang sudah jelas.</p></article>
+      <article class="node"><span>5 · BAYAR</span><strong>Kasir</strong><p>Kasir memindai kode ambil; barang sudah masuk otomatis.</p></article>
+    </div>
+    <div class="result"><strong>Perbedaan utamanya</strong><p>Staf tidak mengetik ulang daftar barang ke POS. Pesanan mempunyai jejak dari awal sampai pembayaran.</p></div>
+    <div class="links">
+      <a href="__CUSTOMER_URL__">Coba Pelanggan</a>
+      <a href="__CS_URL__">Coba CS</a>
+      <a href="__PICKER_URL__">Coba Petugas</a>
+      <a href="__POS_URL__">Coba Kasir</a>
+      <a href="__ADMIN_URL__">Lihat Admin</a>
+    </div>
+  </main>
+</body>
+</html>

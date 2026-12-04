@@ -182,6 +182,22 @@ export async function createApplication(options: ApplicationOptions = {}): Promi
     disclaimer
   }));
   app.get("/health", async () => ({ status: "ok", disclaimer }));
+  app.get("/demo", async (_request, reply) =>
+    reply.type("text/html; charset=utf-8").send(readFileSync(join(root, "public", "pilihan-sistem.html")))
+  );
+  app.get("/demo/sistem-lama", async (_request, reply) =>
+    reply.type("text/html; charset=utf-8").send(readFileSync(join(root, "public", "sistem-lama.html")))
+  );
+  app.get("/demo/sistem-baru", async (_request, reply) => {
+    const config = getServerConfig();
+    const html = readFileSync(join(root, "public", "sistem-baru.html"), "utf8")
+      .replaceAll("__CUSTOMER_URL__", `http://${config.host}:${config.portalPorts.customer}`)
+      .replaceAll("__CS_URL__", `http://${config.host}:${config.portalPorts.cs}`)
+      .replaceAll("__PICKER_URL__", `http://${config.host}:${config.portalPorts.picker}`)
+      .replaceAll("__POS_URL__", `http://${config.host}:${config.portalPorts.pos}`)
+      .replaceAll("__ADMIN_URL__", `http://${config.host}:${config.portalPorts.admin}`);
+    return reply.type("text/html; charset=utf-8").send(html);
+  });
 
   app.get("/v1/products", async (request) => {
     const storeId = String((request.query as { store?: string }).store ?? "MK5");

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sistem Lama | Order-to-POS</title>
+  <style>
+    :root{font-family:Segoe UI,sans-serif;color:#26343a;background:#f3f5f4}*{box-sizing:border-box}
+    body{margin:0}.top{background:#3d4748;color:white;padding:18px 24px}.top small{display:block;color:#bdc7c5;margin-top:4px}
+    main{max-width:980px;margin:auto;padding:28px 20px}.compare{display:grid;grid-template-columns:1.1fr .9fr;gap:18px}
+    .panel{background:white;border:1px solid #dde4e2;border-radius:10px;padding:20px}.steps{display:grid;gap:10px}
+    .step{display:grid;grid-template-columns:34px 1fr;gap:10px;align-items:start;padding-bottom:10px;border-bottom:1px solid #edf1ef}
+    .step b{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#edf1ef;color:#66736f}
+    .step strong,.step small{display:block}.step strong{font-size:13px}.step small{color:#7a8784;margin-top:4px;line-height:1.5}
+    .warning{background:#fff5e9;border:1px solid #eddbc1;border-radius:8px;padding:13px;color:#73562f;font-size:12px;line-height:1.6}
+    .chat{background:#f7f9f8;border-radius:8px;padding:12px}.bubble{max-width:80%;background:#e8efe9;border-radius:8px 8px 8px 2px;padding:10px;font-size:12px}
+    .manual{margin-top:12px;border:1px dashed #adb9b5;border-radius:8px;padding:12px;font-size:12px}
+    .manual strong{display:block;margin-bottom:7px}.links{display:flex;gap:8px;margin-top:18px}.links a{padding:10px 13px;border:1px solid #ccd7d4;border-radius:7px;text-decoration:none;color:#52615d;font-weight:700;font-size:12px}
+    @media(max-width:760px){.compare{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <header class="top"><strong>Sistem Lama</strong><small>Pesanan masih bergerak di banyak tempat dan perlu ditulis ulang.</small></header>
+  <main>
+    <div class="compare">
+      <section class="panel">
+        <h1>Alur pesanan lama</h1>
+        <div class="steps">
+          <div class="step"><b>1</b><div><strong>Pelanggan mengirim pesan WhatsApp</strong><small>Contoh: “Beras 2, minyak 1, gula 1”.</small></div></div>
+          <div class="step"><b>2</b><div><strong>Staf CS membaca pesan</strong><small>Nama barang dicocokkan sendiri dengan daftar toko.</small></div></div>
+          <div class="step"><b>3</b><div><strong>Staf mengetik pesanan ke POS</strong><small>Setiap barang dimasukkan manual, mudah salah nama atau jumlah.</small></div></div>
+          <div class="step"><b>4</b><div><strong>Kasir mengolah pesanan terpisah</strong><small>Status dan bukti pesanan tidak berada dalam satu catatan.</small></div></div>
+        </div>
+      </section>
+      <aside class="panel">
+        <h2>Contoh pesanan</h2>
+        <div class="chat"><div class="bubble">Pesan pelanggan: 2 beras, 1 minyak, 1 gula</div></div>
+        <div class="manual"><strong>Catatan staf CS</strong><span>Beras → belum dipastikan jumlah<br>Minyak → belum dipastikan kode POS<br>Gula → perlu ditanyakan ulang</span></div>
+        <div class="warning"><strong>Risiko sistem lama</strong><br>Pesanan bisa salah input, status tidak seragam, dan proses kembali lambat jika aplikasi atau POS bermasalah.</div>
+      </aside>
+    </div>
+    <div class="links"><a href="/demo/sistem-baru">Lihat Sistem Baru →</a><a href="http://127.0.0.1:3000">Kembali ke API demo</a></div>
+  </main>
+</body>
+</html>

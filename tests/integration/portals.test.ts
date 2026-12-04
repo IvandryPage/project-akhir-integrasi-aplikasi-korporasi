@@ -55,12 +55,11 @@ test("each app endpoint serves its own page without navigation or role login", a
       if (name === "pos") assert.match(response.body, /id="pos-payment-method"/);
       if (name === "admin") {
         assert.match(response.body, /id="load-sales-report"/);
-        assert.match(response.body, /id="roadmap-phase-tab-1"/);
-        assert.match(response.body, /data-roadmap-phase="4"/);
-        assert.match(response.body, /role="tabpanel" aria-labelledby="roadmap-phase-tab-1"/);
+        assert.match(response.body, /Sistem Lama/);
+        assert.match(response.body, /Sistem Baru Terintegrasi/);
+        assert.match(response.body, /data-admin-tab="systems"/);
         const script = await app.inject({ method: "GET", url: "/app.js" });
-        assert.match(script.body, /Core Migration/);
-        assert.match(script.body, /Target roadmap · belum aktif/);
+        assert.match(script.body, /data-admin-tab/);
       }
       const health = await app.inject({
         method: "GET",

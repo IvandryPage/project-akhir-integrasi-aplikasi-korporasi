@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pilih Sistem Demo</title>
+  <style>
+    :root{font-family:Segoe UI,sans-serif;color:#20343c;background:#f3f6f5}*{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
+    main{width:min(760px,100%)}h1{margin:0 0 8px;font-size:28px}main>p{margin:0 0 22px;color:#74848b}
+    .choices{display:grid;grid-template-columns:1fr 1fr;gap:14px}.choice{display:block;border:1px solid #dce6e3;border-radius:12px;background:white;padding:22px;text-decoration:none;color:inherit}
+    .choice:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(22,48,54,.08)}.choice span{display:inline-block;border-radius:5px;padding:6px 8px;font-size:9px;font-weight:800}
+    .legacy span{background:#fff0e8;color:#9a5d32}.integrated span{background:#e8f5f0;color:#16836f}
+    .choice h2{margin:14px 0 7px;font-size:18px}.choice p{margin:0;color:#74848b;font-size:12px;line-height:1.6}
+    @media(max-width:760px){.choices{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Pilih sistem yang mau dicoba</h1>
+    <p>Dua aplikasi terpisah untuk membandingkan cara kerja sebelum dan sesudah integrasi.</p>
+    <div class="choices">
+      <a class="choice legacy" href="/demo/sistem-lama"><span>SISTEM 1</span><h2>Sistem Lama</h2><p>Pesanan melalui WhatsApp dan staf mengetik ulang barang ke POS.</p></a>
+      <a class="choice integrated" href="/demo/sistem-baru"><span>SISTEM 2</span><h2>Sistem Baru</h2><p>Pesanan terintegrasi dan barang masuk otomatis ke kasir.</p></a>
+    </div>
+  </main>
+</body>
+</html>

@@ -217,80 +217,16 @@
             <button type="button" class="active" data-admin-tab="summary" aria-selected="true">Ringkasan</button>
             <button type="button" data-admin-tab="operations" aria-selected="false">Gangguan</button>
             <button type="button" data-admin-tab="reports" aria-selected="false">Laporan</button>
-            <button type="button" data-admin-tab="roadmap" aria-selected="false">Roadmap</button>
+            <button type="button" data-admin-tab="systems" aria-selected="false">Bandingkan sistem</button>
           </div>
-          <section class="panel roadmap-demo-panel" data-admin-panel="roadmap" aria-labelledby="roadmap-demo-title" hidden>
-            <div class="panel-heading"><div><p class="eyebrow">DEMO PERJALANAN SISTEM</p><h2 id="roadmap-demo-title">Jelajahi Fase 1 sampai Fase 4</h2>
-              <p>Pilih fase aktif demo untuk melihat alur dan portal yang perlu dibuka.</p></div><span id="active-phase-badge" class="admin-lock">FASE 1</span></div>
-            <p class="roadmap-demo-note">Fase aktif tersimpan bersama dan terlihat oleh semua sesi Admin. Status UP/DOWN memeriksa endpoint portal; pergantian fase tidak menyalakan atau mematikan proses web. Fitur yang belum tersedia tetap ditandai sebagai target roadmap.</p>
-            <div class="roadmap-phase-tabs" role="tablist" aria-label="Fase roadmap">
-              <button type="button" class="active" role="tab" id="roadmap-phase-tab-1" aria-controls="roadmap-phase-content" aria-selected="true" data-roadmap-phase="1"><span>FASE 1</span>Foundation</button>
-              <button type="button" role="tab" id="roadmap-phase-tab-2" aria-controls="roadmap-phase-content" aria-selected="false" data-roadmap-phase="2"><span>FASE 2</span>Data Layer</button>
-              <button type="button" role="tab" id="roadmap-phase-tab-3" aria-controls="roadmap-phase-content" aria-selected="false" data-roadmap-phase="3"><span>FASE 3</span>Core Migration</button>
-              <button type="button" role="tab" id="roadmap-phase-tab-4" aria-controls="roadmap-phase-content" aria-selected="false" data-roadmap-phase="4"><span>FASE 4</span>Optimization</button>
+          <section class="panel system-compare" data-admin-panel="systems" hidden>
+            <div class="panel-heading"><div><p class="eyebrow">DUA SISTEM DEMO</p><h2>Mana yang mau dibandingkan?</h2>
+              <p>Setiap sistem mempunyai alur dan tampilan sendiri.</p></div></div>
+            <div class="system-cards">
+              <article><span class="system-tag legacy">SISTEM 1</span><h3>Sistem Lama</h3><p>Pesanan WhatsApp dibaca staf, diketik ulang ke POS, dan status disampaikan satu per satu.</p><strong>Masalah: lambat dan rentan salah input.</strong></article>
+              <article><span class="system-tag new">SISTEM 2</span><h3>Sistem Baru Terintegrasi</h3><p>Pesanan dari aplikasi atau CS masuk ke satu sistem, lalu otomatis dikirim ke kasir menggunakan kode ambil.</p><strong>Hasil: tidak perlu ketik ulang barang.</strong></article>
             </div>
-            <div id="roadmap-phase-content" role="tabpanel" aria-labelledby="roadmap-phase-tab-1" aria-live="polite"></div>
-            <section class="phase-portal-panel" aria-labelledby="phase-portal-title">
-              <div class="panel-heading"><div><h3 id="phase-portal-title">Portal dan status layanan</h3><p>Portal yang dibutuhkan untuk fase aktif ditandai agar mudah ditemukan.</p></div><span id="portal-health-summary" class="count-pill">MEMERIKSA</span></div>
-              <div id="phase-portal-status" class="phase-portal-grid" aria-live="polite"></div>
-            </section>
-          </section>
-          <section class="panel architecture-panel" data-admin-panel="roadmap" aria-labelledby="architecture-title" hidden>
-            <div class="panel-heading"><div><p class="eyebrow">PERJALANAN ARSITEKTUR</p><h2 id="architecture-title">Dari sistem terpisah ke decentralized but integrated</h2>
-              <p>Pilih tahap untuk melihat sistem lama, masa transisi, dan sistem target.</p></div><span class="admin-lock">ROADMAP</span></div>
-            <p class="architecture-disclaimer">As-Is di roadmap masih berupa hipotesis yang perlu divalidasi. Prototype ini menunjukkan alur terintegrasi; dual-run dan rekonsiliasi paralel belum dijalankan secara nyata.</p>
-            <div class="architecture-tabs" role="group" aria-label="Tahap perubahan sistem">
-              <button type="button" class="active" data-architecture-view="legacy" aria-pressed="true">Sistem lama</button>
-              <button type="button" data-architecture-view="parallel" aria-pressed="false">Jalankan paralel</button>
-              <button type="button" data-architecture-view="integrated" aria-pressed="false">Sistem baru</button>
-            </div>
-            <div class="architecture-view" data-architecture-panel="legacy">
-              <div class="architecture-view-heading"><div><strong>As-Is · decentralized</strong><small>Alur dan data tersebar; banyak pertukaran masih manual atau batch.</small></div><span class="architecture-badge architecture-badge-legacy">TERPISAH</span></div>
-              <div class="architecture-flow">
-                <div class="architecture-step"><span class="architecture-step-label">KANAL</span><div class="architecture-node"><strong>App / web</strong><small>Pesanan dicatat di kanalnya</small></div><div class="architecture-node"><strong>WhatsApp CS</strong><small>Daftar belanja berupa chat</small></div></div>
-                <div class="architecture-step"><span class="architecture-step-label">PENANGANAN</span><div class="architecture-node"><strong>Admin kanal</strong><small>Periksa dan teruskan pesanan</small></div><div class="architecture-node"><strong>Input manual</strong><small>Staf membaca chat dan mengetik barang</small></div></div>
-                <div class="architecture-step"><span class="architecture-step-label">SISTEM TOKO</span><div class="architecture-node"><strong>POS per gerai</strong><small>Database dan proses lokal</small></div><div class="architecture-node"><strong>Back-office / member</strong><small>Sinkronisasi terpisah</small></div></div>
-              </div>
-              <p class="architecture-callout"><strong>Dampak:</strong> kanal tidak berbagi satu catatan pesanan; gangguan dan input ulang berisiko membuat status, stok, atau data transaksi berbeda.</p>
-            </div>
-            <div class="architecture-view" data-architecture-panel="parallel" hidden>
-              <div class="architecture-view-heading"><div><strong>Transisi · parallel run</strong><small>Pertahankan operasi lama, sambil menguji salinan alur baru di gerai pilot.</small></div><span class="architecture-badge architecture-badge-parallel">SHADOW</span></div>
-              <div class="architecture-parallel-routes">
-                <div class="architecture-route architecture-route-legacy">
-                  <div class="architecture-route-label"><strong>Jalur lama</strong><span>Sumber utama selama cutover</span></div>
-                  <div class="architecture-flow">
-                    <div class="architecture-step"><span class="architecture-step-label">KANAL</span><div class="architecture-node"><strong>App / web / WhatsApp</strong><small>Alur berjalan saat ini</small></div></div>
-                    <div class="architecture-step"><span class="architecture-step-label">PROSES LAMA</span><div class="architecture-node"><strong>Admin dan staf toko</strong><small>Proses existing tetap tersedia</small></div></div>
-                    <div class="architecture-step"><span class="architecture-step-label">SUMBER UTAMA</span><div class="architecture-node"><strong>POS lama</strong><small>Transaksi resmi selama masa paralel</small></div></div>
-                  </div>
-                </div>
-                <div class="architecture-route architecture-route-new">
-                  <div class="architecture-route-label"><strong>Salinan sistem baru</strong><span>Mode bayangan 14 hari di gerai pilot</span></div>
-                  <div class="architecture-flow">
-                    <div class="architecture-step"><span class="architecture-step-label">KANAL</span><div class="architecture-node"><strong>App / web / formulir CS</strong><small>Masuk melalui API</small></div></div>
-                    <div class="architecture-step"><span class="architecture-step-label">PLATFORM OMNI</span><div class="architecture-node"><strong>API Gateway → Order Hub</strong><small>Model pesanan kanonik + outbox</small></div></div>
-                    <div class="architecture-step"><span class="architecture-step-label">GERAI PILOT</span><div class="architecture-node"><strong>RabbitMQ → adaptor POS</strong><small>Hasil dicocokkan, belum menggantikan sumber utama</small></div></div>
-                  </div>
-                </div>
-              </div>
-              <p class="architecture-callout"><strong>Prinsip aman:</strong> jalur baru menerima salinan; jangan alihkan sumber utama sebelum hasil harian cocok dan gerai siap rollback.</p>
-            </div>
-            <div class="architecture-view" data-architecture-panel="integrated" hidden>
-              <div class="architecture-view-heading"><div><strong>To-Be · decentralized but integrated</strong><small>Sistem dan POS gerai tetap beragam, tetapi terhubung lewat kontrak dan event bersama.</small></div><span class="architecture-badge architecture-badge-new">TERINTEGRASI</span></div>
-              <div class="architecture-flow">
-                <div class="architecture-step"><span class="architecture-step-label">KANAL</span><div class="architecture-node"><strong>App / web</strong><small>Pesanan online</small></div><div class="architecture-node"><strong>WhatsApp / Konsol CS</strong><small>Diterjemahkan ke format pesanan yang sama</small></div></div>
-                <div class="architecture-step"><span class="architecture-step-label">PLATFORM OMNI</span><div class="architecture-node"><strong>API Gateway → Order Hub</strong><small>Satu model order, idempotensi, dan trace</small></div><div class="architecture-node"><strong>Outbox → RabbitMQ</strong><small>Event dikirim dan dicoba ulang</small></div></div>
-                <div class="architecture-step"><span class="architecture-step-label">SISTEM GERAI</span><div class="architecture-node"><strong>Adaptor POS (ACL)</strong><small>Di store edge; menerjemahkan model kanonik ke PLU POS</small></div><div class="architecture-node"><strong>POS lama tetap dipakai</strong><small>Kasir memindai kode; tidak perlu mengetik ulang item</small></div></div>
-              </div>
-              <p class="architecture-callout"><strong>Bukan big-bang:</strong> Platform Omni memakai modular monolith; POS lama tetap diintegrasikan lewat adaptor dan diganti bertahap hanya bila roadmap memutuskan.</p>
-            </div>
-            <div class="architecture-rollout">
-              <div><span>HARI T</span><strong>Mulai paralel</strong><small>Sistem lama tetap sumber utama</small></div>
-              <div><span>T+1 s.d. T+7</span><strong>Rekonsiliasi harian</strong><small>Bandingkan transaksi dan perbaiki selisih</small></div>
-              <div><span>T+8</span><strong>Cutover per gerai</strong><small>Hanya jika selisih ≤0,1% selama 7 hari</small></div>
-              <div><span>JIKA GAGAL</span><strong>Rollback ≤1 jam</strong><small>Aktifkan kembali jalur lama</small></div>
-            </div>
-            <p class="architecture-timeline-note">Roadmap mencantumkan dua horizon: shadow traffic 14 hari dan runbook cutover T+8 setelah rekonsiliasi 7 hari memenuhi ambang. Batas cutover final belum disepakati; T+8 bukan izin cutover otomatis.</p>
+            <div class="system-links"><button type="button" data-open-system="/demo/sistem-lama">Buka Sistem Lama</button><button type="button" class="primary" data-open-system="/demo/sistem-baru">Buka Sistem Baru</button></div>
           </section>
           <div class="metric-grid" data-admin-panel="summary" id="metrics"></div>
           <div class="admin-grid" data-admin-panel="operations" hidden>

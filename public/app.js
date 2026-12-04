@@ -278,6 +278,12 @@ document.querySelectorAll("[data-admin-tab]").forEach((button) => {
       panel.hidden = panel.dataset.adminPanel !== tabName;
     });
   });
+
+  document.querySelectorAll("[data-open-system]").forEach((button) => {
+    button.addEventListener("click", () => {
+      window.open(`${document.body.dataset.apiBase}${button.dataset.openSystem}`, "_blank", "noopener,noreferrer");
+    });
+  });
 });
 
 async function refreshPortalHealth() {
